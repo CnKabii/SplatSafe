@@ -1,0 +1,10 @@
+nerfstudio==1.1.5
+numpy==1.26.4
+torch==2.7.1+cu128
+torchvision==0.22.1+cu128
+setuptools<81
+tyro<0.10
+wandb<0.20
+torchmetrics==1.7.4
+pycolmap==3.12.6
+pip

@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>SplatSafe · Room</title>
+<style>
+*{box-sizing:border-box}body{height:100vh;margin:0;background:#101619;color:white;font:14px system-ui,"Microsoft YaHei";overflow:hidden}canvas{position:absolute;inset:0;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}header,footer,#loading{position:fixed;z-index:2;display:flex;align-items:center;gap:14px}header{inset:0 0 auto;padding:24px 3%;background:linear-gradient(#050c10bf,transparent);pointer-events:none}b{font-size:20px;letter-spacing:-.6px}i{color:#a9f7ce;font-style:normal}#stats{margin-left:auto;font-size:13px;font-variant-numeric:tabular-nums}footer{bottom:24px;left:50%;transform:translateX(-50%);flex-direction:column;white-space:nowrap}nav,#loading{padding:6px;border:1px solid #ffffff40;background:#10181de6;border-radius:16px;backdrop-filter:blur(16px)}button{font:inherit;background:transparent;border:0;color:#fff;padding:10px 17px;cursor:pointer;border-radius:11px}button:hover{background:#ffffff22}button.active{background:#aff3d5;color:#0d3027}small{text-shadow:0 1px 4px black;font-size:13px;padding:4px 12px;border-radius:10px;background:#0007}#loading{top:50%;left:50%;transform:translate(-50%,-50%);padding:16px 22px}#reset{border-left:1px solid #ffffff40} @media(max-width:680px){#stats,small{display:none}button{padding:10px 8px}header{font-size:11px}}
+</style>
+<header><b><i>◈</i> SplatSafe</b> M1　/　Mip-NeRF 360 · Room <span id="stats"></span></header>
+<div id="loading">正在加载高斯场景…</div>
+<footer><small>拖动转向　滚轮前后移动　W A S D 漫游　Q / E 升降　R 复位</small><nav><button>客厅</button><button>钢琴</button><button>沙发</button><button>书架</button><button id="reset">↺ 复位</button><button id="full">全屏</button></nav></footer>
+<script type=module src="./app.js"></script></html>
+
