@@ -31,6 +31,13 @@ interface ModalDispatchResponse {
 	detail?: unknown;
 }
 
+interface TurnstileVerifyResponse {
+	success?: boolean;
+	action?: string;
+	hostname?: string;
+	"error-codes"?: string[];
+}
+
 const ALLOWED_STATUSES = new Set([
 	"queued",
 	"dispatched",
@@ -46,6 +53,8 @@ const R2_MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MiB single upload cap
 const R2_MAX_CLASS_A_PER_MONTH = 200_000; // 20% of 1M free Class A ops
 const R2_MAX_CLASS_B_PER_MONTH = 2_000_000; // 20% of 10M free Class B ops
 const R2_KEY_PATTERN = /^(smoke|uploads|scenes)\/[a-zA-Z0-9._/-]+$/;
+const TURNSTILE_SITEVERIFY_URL =
+	"https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 function jsonResponse(data: unknown, status = 200): Response {
 	return new Response(JSON.stringify(data), {
@@ -69,6 +78,111 @@ function logEvent(
 			...details,
 		}),
 	);
+}
+
+function getClientIp(request: Request): string {
+	return request.headers.get("CF-Connecting-IP")?.trim() || "unknown";
+}
+
+async function checkRateLimit(
+	limiter: RateLimit,
+	key: string,
+	label: string,
+): Promise<Response | null> {
+	const { success } = await limiter.limit({ key });
+	if (!success) {
+		logEvent("warn", "rate_limit_exceeded", { label });
+		return jsonResponse(
+			{ error: "请求过于频繁，请稍后再试（已触发频率限制）" },
+			429,
+		);
+	}
+	return null;
+}
+
+async function verifyTurnstile(
+	request: Request,
+	token: unknown,
+	expectedAction: string,
+): Promise<Response | null> {
+	const expectedHostnames = new Set(
+		(env.TURNSTILE_HOSTNAMES || "")
+			.split(",")
+			.map((h) => h.trim())
+			.filter(Boolean),
+	);
+
+	if (
+		typeof token !== "string" ||
+		token.length === 0 ||
+		token.length > 2048 ||
+		!env.TURNSTILE_SECRET ||
+		expectedHostnames.size === 0
+	) {
+		logEvent("warn", "turnstile_rejected_precheck", {
+			action: expectedAction,
+			hasToken: typeof token === "string" && token.length > 0,
+			hasSecret: Boolean(env.TURNSTILE_SECRET),
+			hostCount: expectedHostnames.size,
+		});
+		return jsonResponse(
+			{ error: "请先完成 Cloudflare Turnstile 人机验证" },
+			403,
+		);
+	}
+
+	const params = new URLSearchParams({
+		secret: env.TURNSTILE_SECRET,
+		response: token,
+	});
+	const ip = getClientIp(request);
+	if (ip !== "unknown") {
+		params.set("remoteip", ip);
+	}
+
+	let result: TurnstileVerifyResponse;
+	try {
+		const res = await fetch(TURNSTILE_SITEVERIFY_URL, {
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded" },
+			signal: AbortSignal.timeout(10_000),
+			body: params,
+		});
+		if (!res.ok) {
+			logEvent("warn", "turnstile_siteverify_http_error", {
+				action: expectedAction,
+				status: res.status,
+			});
+			return jsonResponse({ error: "人机验证服务暂不可用，已拒绝请求" }, 403);
+		}
+		result = (await res.json()) as TurnstileVerifyResponse;
+	} catch (err) {
+		logEvent("warn", "turnstile_siteverify_exception", {
+			action: expectedAction,
+			error: err instanceof Error ? err.message : String(err),
+		});
+		return jsonResponse({ error: "人机验证失败，已拒绝请求" }, 403);
+	}
+
+	if (
+		result.success !== true ||
+		result.action !== expectedAction ||
+		typeof result.hostname !== "string" ||
+		!expectedHostnames.has(result.hostname)
+	) {
+		logEvent("warn", "turnstile_rejected", {
+			action: expectedAction,
+			success: result.success === true,
+			actionMatch: result.action === expectedAction,
+			hostnameAllowed:
+				typeof result.hostname === "string" &&
+				expectedHostnames.has(result.hostname),
+			errorCodes: result["error-codes"] ?? [],
+		});
+		return jsonResponse({ error: "人机验证未通过，请刷新验证后重试" }, 403);
+	}
+
+	return null;
 }
 
 function currentMonthUtc(): string {
@@ -205,6 +319,10 @@ async function handleHealth(): Promise<Response> {
 		d1: d1Status,
 		modal_configured: isModalConfigured(),
 		r2_configured: Boolean(env.R2),
+		turnstile_configured: Boolean(
+			env.TURNSTILE_SITEKEY && env.TURNSTILE_SECRET,
+		),
+		turnstile_sitekey: env.TURNSTILE_SITEKEY || "",
 		timestamp: new Date().toISOString(),
 	});
 }
@@ -214,7 +332,113 @@ async function handleStorageStatus(): Promise<Response> {
 	return jsonResponse(quota);
 }
 
+async function handleStorageSmokeTest(request: Request): Promise<Response> {
+	const ip = getClientIp(request);
+	const limited = await checkRateLimit(
+		env.STORAGE_RATE_LIMITER,
+		`storage-smoke:${ip}`,
+		"storage_smoke",
+	);
+	if (limited) return limited;
+
+	let bodyToken: unknown = null;
+	try {
+		const body = (await request.json()) as Record<string, unknown>;
+		bodyToken = body["cf-turnstile-response"];
+	} catch {
+		// Allow token in X-Turnstile-Token header only
+	}
+	const token = request.headers.get("X-Turnstile-Token") ?? bodyToken;
+	const denied = await verifyTurnstile(request, token, "storage_smoke");
+	if (denied) return denied;
+
+	const quota = await getStorageStatus();
+	if (quota.class_a_ops >= R2_MAX_CLASS_A_PER_MONTH) {
+		return jsonResponse(
+			{ error: "本月 R2 Class A 写入次数已达硬性熔断上限", quota },
+			429,
+		);
+	}
+	if (quota.class_b_ops >= R2_MAX_CLASS_B_PER_MONTH) {
+		return jsonResponse(
+			{ error: "本月 R2 Class B 读取次数已达硬性熔断上限", quota },
+			429,
+		);
+	}
+
+	const key = `smoke/ui-check-${crypto.randomUUID()}.json`;
+	const payload = JSON.stringify({
+		check: "splatsafe-r2-smoke",
+		ts: new Date().toISOString(),
+	});
+	const bytes = new TextEncoder().encode(payload);
+	if (quota.used_bytes + bytes.byteLength > R2_MAX_STORAGE_BYTES) {
+		return jsonResponse(
+			{ error: "R2 总存储已达 5 GiB 硬性熔断上限", quota },
+			507,
+		);
+	}
+
+	const now = new Date().toISOString();
+	await env.R2.put(key, bytes, {
+		httpMetadata: { contentType: "application/json" },
+	});
+	await env.DB.batch([
+		env.DB.prepare(
+			`INSERT INTO r2_monthly_usage (month, class_a_ops, class_b_ops, updated_at)
+			 VALUES (?, 1, 1, ?)
+			 ON CONFLICT(month) DO UPDATE SET
+			   class_a_ops = class_a_ops + 1,
+			   class_b_ops = class_b_ops + 1,
+			   updated_at = excluded.updated_at`,
+		).bind(quota.month, now),
+		env.DB.prepare(
+			`INSERT INTO r2_objects (object_key, size_bytes, content_type, created_at)
+			 VALUES (?, ?, 'application/json', ?)`,
+		).bind(key, bytes.byteLength, now),
+	]);
+
+	const obj = await env.R2.get(key);
+	const readBack = obj ? await obj.text() : null;
+	await env.R2.delete(key);
+	await env.DB.prepare("DELETE FROM r2_objects WHERE object_key = ?")
+		.bind(key)
+		.run();
+
+	const updatedQuota = await getStorageStatus();
+	if (readBack !== payload) {
+		return jsonResponse(
+			{ error: "R2 写后读回内容不一致", key, quota: updatedQuota },
+			500,
+		);
+	}
+
+	logEvent("log", "r2_smoke_test_passed", { key, sizeBytes: bytes.byteLength });
+	return jsonResponse({
+		ok: true,
+		key,
+		verified: true,
+		size_bytes: bytes.byteLength,
+		quota: updatedQuota,
+	});
+}
+
 async function handleStoragePut(request: Request, url: URL): Promise<Response> {
+	const ip = getClientIp(request);
+	const limited = await checkRateLimit(
+		env.STORAGE_RATE_LIMITER,
+		`storage-put:${ip}`,
+		"storage_put",
+	);
+	if (limited) return limited;
+
+	const denied = await verifyTurnstile(
+		request,
+		request.headers.get("X-Turnstile-Token"),
+		"storage_put",
+	);
+	if (denied) return denied;
+
 	const key = validateR2Key(url.searchParams.get("key"));
 	if (!key) {
 		return jsonResponse(
@@ -408,7 +632,25 @@ async function handleStorageGet(url: URL): Promise<Response> {
 	return new Response(obj.body, { status: 200, headers });
 }
 
-async function handleStorageDelete(url: URL): Promise<Response> {
+async function handleStorageDelete(
+	request: Request,
+	url: URL,
+): Promise<Response> {
+	const ip = getClientIp(request);
+	const limited = await checkRateLimit(
+		env.STORAGE_RATE_LIMITER,
+		`storage-delete:${ip}`,
+		"storage_delete",
+	);
+	if (limited) return limited;
+
+	const denied = await verifyTurnstile(
+		request,
+		request.headers.get("X-Turnstile-Token"),
+		"storage_delete",
+	);
+	if (denied) return denied;
+
 	const key = validateR2Key(url.searchParams.get("key"));
 	if (!key) {
 		return jsonResponse({ error: "非法的对象 key" }, 400);
@@ -475,6 +717,26 @@ async function handleGetJob(id: string): Promise<Response> {
 }
 
 async function handleCreateJob(request: Request, url: URL): Promise<Response> {
+	const ip = getClientIp(request);
+	const limited = await checkRateLimit(
+		env.JOB_RATE_LIMITER,
+		`create-job:${ip}`,
+		"create_job",
+	);
+	if (limited) return limited;
+
+	let body: Record<string, unknown> = {};
+	try {
+		body = (await request.json()) as Record<string, unknown>;
+	} catch {
+		// Allow empty body when token is provided in X-Turnstile-Token header
+	}
+
+	const token =
+		request.headers.get("X-Turnstile-Token") ?? body["cf-turnstile-response"];
+	const denied = await verifyTurnstile(request, token, "create_job");
+	if (denied) return denied;
+
 	const base = getModalBaseUrl();
 	if (!isModalConfigured()) {
 		return jsonResponse(
@@ -484,13 +746,8 @@ async function handleCreateJob(request: Request, url: URL): Promise<Response> {
 	}
 
 	let sceneName = "smoke-test";
-	try {
-		const body = (await request.json()) as { scene_name?: unknown };
-		if (typeof body.scene_name === "string" && body.scene_name.trim()) {
-			sceneName = body.scene_name.trim().slice(0, 64);
-		}
-	} catch {
-		// Allow empty body with default scene_name
+	if (typeof body.scene_name === "string" && body.scene_name.trim()) {
+		sceneName = body.scene_name.trim().slice(0, 64);
 	}
 
 	const id = crypto.randomUUID();
@@ -671,6 +928,9 @@ export default {
 			if (pathname === "/api/storage/status" && method === "GET") {
 				return await handleStorageStatus();
 			}
+			if (pathname === "/api/storage/smoke-test" && method === "POST") {
+				return await handleStorageSmokeTest(request);
+			}
 			if (pathname === "/api/storage/object" && method === "PUT") {
 				return await handleStoragePut(request, url);
 			}
@@ -678,7 +938,7 @@ export default {
 				return await handleStorageGet(url);
 			}
 			if (pathname === "/api/storage/object" && method === "DELETE") {
-				return await handleStorageDelete(url);
+				return await handleStorageDelete(request, url);
 			}
 			if (pathname === "/api/modal-health" && method === "GET") {
 				return await handleModalHealth();

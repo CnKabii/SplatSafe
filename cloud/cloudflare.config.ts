@@ -24,6 +24,19 @@ export default defineConfig({
 				name: "splatsafe-assets",
 			}),
 			ASSETS: bindings.assets(),
+			TURNSTILE_SITEKEY: bindings.text("0x4AAAAAAG_Rkhyx8ddLhkvQ"),
+			TURNSTILE_HOSTNAMES: bindings.text(
+				"splatsafe-smoke.splatsafe.workers.dev",
+			),
+			TURNSTILE_SECRET: bindings.secret(),
+			JOB_RATE_LIMITER: bindings.rateLimit({
+				namespace: "1001",
+				simple: { limit: 5, period: 60 },
+			}),
+			STORAGE_RATE_LIMITER: bindings.rateLimit({
+				namespace: "1002",
+				simple: { limit: 20, period: 60 },
+			}),
 			MODAL_API_URL: bindings.secret(),
 			MODAL_TRIGGER_TOKEN: bindings.secret(),
 			CALLBACK_SECRET: bindings.secret(),

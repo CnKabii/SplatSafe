@@ -160,6 +160,7 @@
 			<span class="badge"><i class="dot"></i>D1 检测中…</span>
 			<span class="badge"><i class="dot"></i>Modal 检测中…</span>
 			<span class="badge"><i class="dot"></i>R2 检测中…</span>
+			<span class="badge"><i class="dot"></i>Turnstile 防刷检测中…</span>
 		</div>
 
 		<section class="card">
@@ -168,6 +169,7 @@
 				<span>存储额度：<strong>读取中…</strong></span>
 			</div>
 			<div class="bar"><i id="r2Bar" style="width:2%"></i></div>
+			<div id="r2-turnstile" style="margin-top:12px;"></div>
 			<div class="controls" style="margin-top:12px;">
 				<button class="btn-ghost" id="r2CheckBtn" type="button">执行 R2 写 → 读 → 删自检</button>
 				<span class="job-meta">单文件上限 50 MiB · 总存储硬上限 5 GiB · 月度 Class A 20万 / Class B 200万（远低于免费档）</span>
@@ -182,6 +184,7 @@
 				<button class="btn-primary" id="runBtn" type="button">▶ 启动 Modal 异步实测</button>
 				<button class="btn-ghost" id="pingModalBtn" type="button">测试 Modal 健康检查</button>
 			</div>
+			<div id="job-turnstile" style="margin-top:12px;"></div>
 			<div class="flow">
 				<code>浏览器</code> → <code>Worker POST /api/jobs</code> → <code>D1 写入 queued</code> → <code>Modal spawn()</code> → <code>签名回调 /callback</code> → <code>D1 completed</code>
 			</div>
@@ -216,6 +219,42 @@
 			return (n / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
 		}
 
+		let turnstileSitekey = "";
+		let turnstileScriptReady = false;
+		let r2WidgetId;
+		let jobWidgetId;
+		let r2TurnstileToken = "";
+		let jobTurnstileToken = "";
+
+		function renderTurnstileWidgets() {
+			if (!turnstileScriptReady || !turnstileSitekey || !window.turnstile) return;
+			if (r2WidgetId === undefined) {
+				r2WidgetId = window.turnstile.render("#r2-turnstile", {
+					sitekey: turnstileSitekey,
+					action: "storage_smoke",
+					theme: "dark",
+					callback: (t) => { r2TurnstileToken = t; },
+					"expired-callback": () => { r2TurnstileToken = ""; },
+					"error-callback": () => { r2TurnstileToken = ""; },
+				});
+			}
+			if (jobWidgetId === undefined) {
+				jobWidgetId = window.turnstile.render("#job-turnstile", {
+					sitekey: turnstileSitekey,
+					action: "create_job",
+					theme: "dark",
+					callback: (t) => { jobTurnstileToken = t; },
+					"expired-callback": () => { jobTurnstileToken = ""; },
+					"error-callback": () => { jobTurnstileToken = ""; },
+				});
+			}
+		}
+
+		window.onTurnstileLoad = () => {
+			turnstileScriptReady = true;
+			renderTurnstileWidgets();
+		};
+
 		async function loadStorage() {
 			try {
 				const res = await fetch("/api/storage/status", { cache: "no-store" });
@@ -234,30 +273,35 @@
 		}
 
 		r2CheckBtn.onclick = async () => {
+			if (!r2TurnstileToken) {
+				r2MsgEl.className = "msg err";
+				r2MsgEl.textContent = "请先完成上方人机验证后再执行 R2 自检。";
+				return;
+			}
 			r2CheckBtn.disabled = true;
 			r2MsgEl.className = "msg";
 			r2MsgEl.textContent = "正在执行 R2 写入 → 读取 → 删除自检…";
-			const key = "smoke/ui-check-" + Date.now() + ".json";
-			const payload = JSON.stringify({ check: "splatsafe-r2", ts: new Date().toISOString() });
 			try {
-				const putRes = await fetch("/api/storage/object?key=" + encodeURIComponent(key), {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: payload,
+				const res = await fetch("/api/storage/smoke-test", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Turnstile-Token": r2TurnstileToken,
+					},
+					body: JSON.stringify({ "cf-turnstile-response": r2TurnstileToken }),
 				});
-				if (!putRes.ok) throw new Error("PUT HTTP " + putRes.status);
-				const getRes = await fetch("/api/storage/object?key=" + encodeURIComponent(key), { cache: "no-store" });
-				if (!getRes.ok) throw new Error("GET HTTP " + getRes.status);
-				const text = await getRes.text();
-				if (text !== payload) throw new Error("读回内容不一致");
-				const delRes = await fetch("/api/storage/object?key=" + encodeURIComponent(key), { method: "DELETE" });
-				if (!delRes.ok) throw new Error("DELETE HTTP " + delRes.status);
+				const data = await res.json();
+				if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
 				r2MsgEl.textContent = "R2 写 → 读 → 删自检通过，测试文件已立即清理。";
 				await loadStorage();
 			} catch (e) {
 				r2MsgEl.className = "msg err";
 				r2MsgEl.textContent = "R2 自检失败：" + e.message;
 			} finally {
+				r2TurnstileToken = "";
+				if (window.turnstile && r2WidgetId !== undefined) {
+					window.turnstile.reset(r2WidgetId);
+				}
 				r2CheckBtn.disabled = false;
 			}
 		};
@@ -293,8 +337,13 @@
 					badge("Worker 正常", data.ok ? "ok" : "err"),
 					badge(data.d1 === "ok" ? "D1 已连通" : "D1 异常", data.d1 === "ok" ? "ok" : "err"),
 					badge(data.modal_configured ? "Modal 已配置" : "Modal 未配置", data.modal_configured ? "ok" : "warn"),
-					badge(data.r2_configured ? "R2 已挂载" : "R2 待开通（可后续接入）", data.r2_configured ? "ok" : "warn"),
+					badge(data.r2_configured ? "R2 已挂载" : "R2 待开通", data.r2_configured ? "ok" : "warn"),
+					badge(data.turnstile_configured ? "Turnstile 防刷已启用" : "Turnstile 未配置", data.turnstile_configured ? "ok" : "warn"),
 				].join("");
+				if (data.turnstile_sitekey) {
+					turnstileSitekey = data.turnstile_sitekey;
+					renderTurnstileWidgets();
+				}
 			} catch (e) {
 				badgesEl.innerHTML = badge("健康检查失败: " + e.message, "err");
 			}
@@ -352,21 +401,35 @@
 		}
 
 		runBtn.onclick = async () => {
+			if (!jobTurnstileToken) {
+				setMsg("请先完成下方人机验证后再启动 Modal 任务。", true);
+				return;
+			}
 			runBtn.disabled = true;
-			setMsg("正在写入 D1 并派发 Modal GPU 任务…");
+			setMsg("正在写入 D1 并派发 Modal 异步任务…");
 			try {
 				const res = await fetch("/api/jobs", {
 					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ scene_name: sceneInput.value.trim() || "smoke-test" }),
+					headers: {
+						"Content-Type": "application/json",
+						"X-Turnstile-Token": jobTurnstileToken,
+					},
+					body: JSON.stringify({
+						scene_name: sceneInput.value.trim() || "smoke-test",
+						"cf-turnstile-response": jobTurnstileToken,
+					}),
 				});
 				const data = await res.json();
 				if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
-				setMsg(`任务已派发（${data.job.id.slice(0, 8)}），等待 Modal GPU 回调…`);
+				setMsg(`任务已派发（${data.job.id.slice(0, 8)}），等待 Modal 异步回调…`);
 				await loadJobs();
 			} catch (e) {
 				setMsg("派发失败：" + e.message, true);
 			} finally {
+				jobTurnstileToken = "";
+				if (window.turnstile && jobWidgetId !== undefined) {
+					window.turnstile.reset(jobWidgetId);
+				}
 				runBtn.disabled = false;
 			}
 		};
@@ -393,5 +456,6 @@
 		loadJobs();
 		setInterval(loadJobs, 2000);
 	</script>
+	<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad&render=explicit" async defer></script>
 </body>
 </html>
