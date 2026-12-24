@@ -32,6 +32,7 @@ jobs:
           cache-dependency-path: cloud/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run test
       - run: npx cf build
       - run: npx cf deploy --prebuilt --dry-run
       - name: Deploy Worker to Cloudflare
@@ -64,6 +65,7 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          SPLATSAFE_MODAL_GPU: ${{ vars.SPLATSAFE_MODAL_GPU }}
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
             echo "MODAL_TOKEN_ID or MODAL_TOKEN_SECRET not configured; skipping deploy."

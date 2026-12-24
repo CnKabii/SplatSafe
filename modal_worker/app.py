@@ -26,6 +26,8 @@ import modal
 
 APP_NAME = "splatsafe-gpu-smoke"
 GPU_TYPE = os.environ.get("SPLATSAFE_MODAL_GPU") or None
+SCALEDOWN_WINDOW = int(os.environ.get("SPLATSAFE_MODAL_SCALEDOWN", "15"))
+MAX_CONTAINERS = int(os.environ.get("SPLATSAFE_MODAL_MAX_CONTAINERS", "2"))
 SECRET_NAME = "splatsafe-webhook"
 
 image = modal.Image.debian_slim(python_version="3.11").pip_install(
@@ -150,7 +152,12 @@ def _probe_cpu_fallback() -> dict:
 @app.function(
     image=image,
     gpu=GPU_TYPE,
-    timeout=180,
+    cpu=1.0,
+    memory=1024,
+    timeout=120,
+    min_containers=0,
+    max_containers=MAX_CONTAINERS,
+    scaledown_window=SCALEDOWN_WINDOW,
     secrets=[webhook_secret],
 )
 def run_gpu_probe(job: dict) -> dict:
@@ -230,7 +237,16 @@ def run_gpu_probe(job: dict) -> dict:
         raise
 
 
-@app.function(image=image, timeout=30, secrets=[webhook_secret])
+@app.function(
+    image=image,
+    cpu=0.25,
+    memory=256,
+    timeout=30,
+    min_containers=0,
+    max_containers=MAX_CONTAINERS,
+    scaledown_window=SCALEDOWN_WINDOW,
+    secrets=[webhook_secret],
+)
 @modal.asgi_app()
 def api():
     from starlette.applications import Starlette
