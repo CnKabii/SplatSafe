@@ -17,6 +17,12 @@ viewer/public/*.ply
 .m3deps/
 .env
 .env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.key
 gs.html
 viewer/*.png
 viewer/public/*.png

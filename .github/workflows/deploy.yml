@@ -1,0 +1,73 @@
+name: Deploy SplatSafe Cloud Pipeline
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cloud/**"
+      - "modal_worker/**"
+      - ".github/workflows/deploy.yml"
+  pull_request:
+    paths:
+      - "cloud/**"
+      - "modal_worker/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+jobs:
+  cloud-worker:
+    name: Cloudflare Worker (build + dry-run / deploy)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cloud/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx cf build
+      - run: npx cf deploy --prebuilt --dry-run
+      - name: Deploy Worker to Cloudflare
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID not configured; skipping deploy."
+            exit 0
+          fi
+          npx cf deploy --prebuilt
+
+  modal-gpu:
+    name: Modal GPU Worker (check + deploy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m py_compile modal_worker/app.py
+      - name: Deploy Modal App
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'workflow_dispatch'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "MODAL_TOKEN_ID or MODAL_TOKEN_SECRET not configured; skipping deploy."
+            exit 0
+          fi
+          pip install "modal>=1.0"
+          modal deploy modal_worker/app.py

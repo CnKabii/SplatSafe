@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1" />
+	<link rel="icon" href="data:," />
+	<title>SplatSafe · 云端链路验证台</title>
+	<style>
+		:root {
+			--bg: #0c1215;
+			--panel: #131c21;
+			--panel-2: #182329;
+			--border: rgba(255, 255, 255, 0.12);
+			--text: #eef6f4;
+			--muted: #8ea6a2;
+			--accent: #a9f7ce;
+			--accent-ink: #0b2921;
+			--warn: #f8d27a;
+			--err: #ff8e8e;
+			--info: #89c8ff;
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			min-height: 100vh;
+			background:
+				radial-gradient(circle at 12% 0%, rgba(169, 247, 206, 0.10), transparent 40%),
+				radial-gradient(circle at 90% 10%, rgba(137, 200, 255, 0.08), transparent 36%),
+				var(--bg);
+			color: var(--text);
+			font: 14px/1.55 system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+		}
+		.wrap { max-width: 980px; margin: 0 auto; padding: 36px 20px 64px; }
+		header {
+			display: flex; align-items: baseline; justify-content: space-between;
+			gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
+		}
+		h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; }
+		h1 span { color: var(--accent); margin-right: 6px; }
+		.sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+		.badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+		.badge {
+			display: inline-flex; align-items: center; gap: 7px;
+			padding: 6px 12px; border-radius: 999px;
+			background: var(--panel); border: 1px solid var(--border);
+			font-size: 12px; color: var(--muted);
+		}
+		.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+		.badge.ok { color: var(--text); }
+		.badge.ok .dot { background: var(--accent); box-shadow: 0 0 8px rgba(169, 247, 206, 0.7); }
+		.badge.warn .dot { background: var(--warn); }
+		.badge.err .dot { background: var(--err); }
+		.card {
+			background: var(--panel);
+			border: 1px solid var(--border);
+			border-radius: 16px;
+			padding: 20px;
+			margin-bottom: 18px;
+		}
+		.card-title { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+		.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+		input[type="text"] {
+			flex: 1 1 240px;
+			padding: 10px 14px;
+			border-radius: 10px;
+			border: 1px solid var(--border);
+			background: var(--panel-2);
+			color: var(--text);
+			font: inherit;
+			outline: none;
+		}
+		input[type="text"]:focus { border-color: var(--accent); }
+		button {
+			padding: 10px 18px;
+			border: 0; border-radius: 10px;
+			font: inherit; font-weight: 600;
+			cursor: pointer;
+			transition: transform 0.06s ease, opacity 0.15s ease;
+		}
+		button:active { transform: translateY(1px); }
+		button:disabled { opacity: 0.55; cursor: not-allowed; }
+		.btn-primary { background: var(--accent); color: var(--accent-ink); }
+		.btn-ghost {
+			background: transparent; color: var(--text);
+			border: 1px solid var(--border); font-weight: 500;
+		}
+		.flow {
+			display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+			margin-top: 14px; font-size: 12px; color: var(--muted);
+		}
+		.flow code {
+			background: var(--panel-2); border: 1px solid var(--border);
+			padding: 3px 8px; border-radius: 6px; color: var(--text);
+		}
+		.msg {
+			margin-top: 12px; font-size: 13px; color: var(--accent); min-height: 20px;
+		}
+		.msg.err { color: var(--err); }
+		.jobs { display: grid; gap: 10px; }
+		.job {
+			background: var(--panel-2);
+			border: 1px solid var(--border);
+			border-radius: 12px;
+			padding: 14px 16px;
+		}
+		.job-top {
+			display: flex; justify-content: space-between; align-items: center;
+			gap: 10px; flex-wrap: wrap;
+		}
+		.job-name { font-weight: 600; }
+		.job-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+		.pill {
+			display: inline-block; padding: 2px 9px; border-radius: 999px;
+			font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
+			border: 1px solid var(--border);
+		}
+		.pill.queued, .pill.dispatched { color: var(--warn); border-color: rgba(248, 210, 122, 0.35); }
+		.pill.running { color: var(--info); border-color: rgba(137, 200, 255, 0.4); }
+		.pill.completed { color: var(--accent); border-color: rgba(169, 247, 206, 0.4); }
+		.pill.failed { color: var(--err); border-color: rgba(255, 142, 142, 0.4); }
+		.bar {
+			height: 4px; background: rgba(255, 255, 255, 0.08);
+			border-radius: 99px; overflow: hidden; margin: 10px 0 8px;
+		}
+		.bar > i {
+			display: block; height: 100%; background: var(--accent);
+			transition: width 0.25s ease;
+		}
+		.bar.failed > i { background: var(--err); }
+		.job-detail { font-size: 13px; color: #d6e4e1; }
+		.gpu-grid {
+			display: flex; gap: 14px; flex-wrap: wrap;
+			margin-top: 8px; font-size: 12px; color: var(--muted);
+			font-variant-numeric: tabular-nums;
+		}
+		.gpu-grid strong { color: var(--text); font-weight: 600; }
+		details { margin-top: 8px; }
+		summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+		pre {
+			margin: 8px 0 0; padding: 10px;
+			border-radius: 8px; background: #0a1013;
+			border: 1px solid var(--border);
+			overflow-x: auto; font-size: 12px; color: #cfe6e2;
+		}
+		.empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+	</style>
+</head>
+<body>
+	<div class="wrap">
+		<header>
+			<div>
+				<h1><span>◈</span>SplatSafe · 云端全链路验证台</h1>
+				<div class="sub">Cloudflare Workers + Static Assets + D1 ↔ Modal 异步算力回调</div>
+			</div>
+			<button class="btn-ghost" id="refreshBtn" type="button">↻ 刷新状态</button>
+		</header>
+
+		<div class="badges" id="badges">
+			<span class="badge"><i class="dot"></i>Worker 检测中…</span>
+			<span class="badge"><i class="dot"></i>D1 检测中…</span>
+			<span class="badge"><i class="dot"></i>Modal 检测中…</span>
+			<span class="badge"><i class="dot"></i>R2 检测中…</span>
+		</div>
+
+		<section class="card">
+			<h2 class="card-title">触发一次异步 GPU 实测任务</h2>
+			<div class="controls">
+				<input id="sceneInput" type="text" placeholder="场景标识（例如：corridor-smoke-01）" value="corridor-smoke-01" maxlength="64" />
+				<button class="btn-primary" id="runBtn" type="button">▶ 启动 Modal 异步实测</button>
+				<button class="btn-ghost" id="pingModalBtn" type="button">测试 Modal 健康检查</button>
+			</div>
+			<div class="flow">
+				<code>浏览器</code> → <code>Worker POST /api/jobs</code> → <code>D1 写入 queued</code> → <code>Modal spawn()</code> → <code>签名回调 /callback</code> → <code>D1 completed</code>
+			</div>
+			<div class="msg" id="actionMsg"></div>
+		</section>
+
+		<section class="card">
+			<h2 class="card-title">任务记录（每 2 秒自动同步）</h2>
+			<div class="jobs" id="jobs">
+				<div class="empty">正在加载任务列表…</div>
+			</div>
+		</section>
+	</div>
+
+	<script>
+		const badgesEl = document.getElementById("badges");
+		const jobsEl = document.getElementById("jobs");
+		const msgEl = document.getElementById("actionMsg");
+		const sceneInput = document.getElementById("sceneInput");
+		const runBtn = document.getElementById("runBtn");
+		const pingModalBtn = document.getElementById("pingModalBtn");
+		const refreshBtn = document.getElementById("refreshBtn");
+
+		const statusLabel = {
+			queued: "排队中",
+			dispatched: "已派发 Modal",
+			running: "GPU 运行中",
+			completed: "已完成",
+			failed: "失败",
+		};
+
+		function esc(s) {
+			return String(s ?? "").replace(/[&<>"']/g, c => ({
+				"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+			}[c]));
+		}
+
+		function setMsg(text, isErr = false) {
+			msgEl.textContent = text;
+			msgEl.className = isErr ? "msg err" : "msg";
+		}
+
+		function badge(label, state) {
+			return `<span class="badge ${state}"><i class="dot"></i>${esc(label)}</span>`;
+		}
+
+		async function loadHealth() {
+			try {
+				const res = await fetch("/api/health", { cache: "no-store" });
+				const data = await res.json();
+				badgesEl.innerHTML = [
+					badge("Worker 正常", data.ok ? "ok" : "err"),
+					badge(data.d1 === "ok" ? "D1 已连通" : "D1 异常", data.d1 === "ok" ? "ok" : "err"),
+					badge(data.modal_configured ? "Modal 已配置" : "Modal 未配置", data.modal_configured ? "ok" : "warn"),
+					badge(data.r2_configured ? "R2 已挂载" : "R2 待开通（可后续接入）", data.r2_configured ? "ok" : "warn"),
+				].join("");
+			} catch (e) {
+				badgesEl.innerHTML = badge("健康检查失败: " + e.message, "err");
+			}
+		}
+
+		function fmtTime(iso) {
+			if (!iso) return "";
+			const d = new Date(iso);
+			return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false });
+		}
+
+		async function loadJobs() {
+			try {
+				const res = await fetch("/api/jobs", { cache: "no-store" });
+				const data = await res.json();
+				const list = data.jobs || [];
+				if (!list.length) {
+					jobsEl.innerHTML = '<div class="empty">还没有任务，点上方「启动 Modal GPU 实测」跑通第一条链路。</div>';
+					return;
+				}
+				jobsEl.innerHTML = list.map(j => {
+					const r = j.result || null;
+					const gpuLine = r ? `
+						<div class="gpu-grid">
+							<span>算力节点：<strong>${esc(r.gpu_name)}</strong></span>
+							<span>CUDA：<strong>${esc(r.cuda_version)}</strong></span>
+							<span>内存/显存：<strong>${esc(r.memory_free_mib)} / ${esc(r.memory_total_mib)} MiB</strong></span>
+							<span>耗时：<strong>${esc(r.duration_ms)} ms</strong></span>
+						</div>` : "";
+					const errLine = j.error ? `<div class="job-detail" style="color:var(--err);margin-top:6px;">${esc(j.error)}</div>` : "";
+					const raw = r ? `<details><summary>查看完整 GPU 返回 JSON</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>` : "";
+					return `
+						<article class="job">
+							<div class="job-top">
+								<div>
+									<span class="job-name">${esc(j.scene_name)}</span>
+									<span class="job-meta" style="margin-left:8px;">#${esc(j.id.slice(0, 8))}</span>
+								</div>
+								<div style="display:flex;align-items:center;gap:10px;">
+									<span class="job-meta">${esc(fmtTime(j.updated_at))}</span>
+									<span class="pill ${esc(j.status)}">${esc(statusLabel[j.status] || j.status)}</span>
+								</div>
+							</div>
+							<div class="bar ${j.status === "failed" ? "failed" : ""}"><i style="width:${Math.max(4, Number(j.progress) || 0)}%"></i></div>
+							<div class="job-detail">${esc(j.message || "")}</div>
+							${gpuLine}
+							${errLine}
+							${raw}
+						</article>
+					`;
+				}).join("");
+			} catch (e) {
+				jobsEl.innerHTML = `<div class="empty" style="color:var(--err)">加载任务失败：${esc(e.message)}</div>`;
+			}
+		}
+
+		runBtn.onclick = async () => {
+			runBtn.disabled = true;
+			setMsg("正在写入 D1 并派发 Modal GPU 任务…");
+			try {
+				const res = await fetch("/api/jobs", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ scene_name: sceneInput.value.trim() || "smoke-test" }),
+				});
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+				setMsg(`任务已派发（${data.job.id.slice(0, 8)}），等待 Modal GPU 回调…`);
+				await loadJobs();
+			} catch (e) {
+				setMsg("派发失败：" + e.message, true);
+			} finally {
+				runBtn.disabled = false;
+			}
+		};
+
+		pingModalBtn.onclick = async () => {
+			pingModalBtn.disabled = true;
+			setMsg("正在检测 Modal 健康接口…");
+			try {
+				const res = await fetch("/api/modal-health", { cache: "no-store" });
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+				setMsg(`Modal 在线：${data.modal.service} · 算力目标 ${data.modal.gpu_target}`);
+			} catch (e) {
+				setMsg("Modal 健康检查失败：" + e.message, true);
+			} finally {
+				pingModalBtn.disabled = false;
+			}
+		};
+
+		refreshBtn.onclick = () => { loadHealth(); loadJobs(); };
+
+		loadHealth();
+		loadJobs();
+		setInterval(loadJobs, 2000);
+	</script>
+</body>
+</html>
