@@ -39,6 +39,14 @@ const ALLOWED_STATUSES = new Set([
 	"failed",
 ]);
 
+// Hard free-tier guardrails (strictly <= 50% of R2 monthly free tier):
+// R2 Free Tier: 10 GB-month storage, 1M Class A/month, 10M Class B/month, Free egress & deletes.
+const R2_MAX_STORAGE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB hard cap
+const R2_MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MiB single upload cap
+const R2_MAX_CLASS_A_PER_MONTH = 200_000; // 20% of 1M free Class A ops
+const R2_MAX_CLASS_B_PER_MONTH = 2_000_000; // 20% of 10M free Class B ops
+const R2_KEY_PATTERN = /^(smoke|uploads|scenes)\/[a-zA-Z0-9._/-]+$/;
+
 function jsonResponse(data: unknown, status = 200): Response {
 	return new Response(JSON.stringify(data), {
 		status,
@@ -61,6 +69,54 @@ function logEvent(
 			...details,
 		}),
 	);
+}
+
+function currentMonthUtc(): string {
+	return new Date().toISOString().slice(0, 7);
+}
+
+function validateR2Key(rawKey: string | null): string | null {
+	if (!rawKey) {
+		return null;
+	}
+	const key = rawKey.trim();
+	if (key.length < 1 || key.length > 200) {
+		return null;
+	}
+	if (key.includes("..") || key.includes("//") || key.endsWith("/")) {
+		return null;
+	}
+	if (!R2_KEY_PATTERN.test(key)) {
+		return null;
+	}
+	return key;
+}
+
+async function getStorageStatus() {
+	const month = currentMonthUtc();
+	const [totals, monthly] = await Promise.all([
+		env.DB.prepare(
+			"SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS object_count FROM r2_objects",
+		).first<{ used_bytes: number; object_count: number }>(),
+		env.DB.prepare(
+			"SELECT class_a_ops, class_b_ops FROM r2_monthly_usage WHERE month = ?",
+		)
+			.bind(month)
+			.first<{ class_a_ops: number; class_b_ops: number }>(),
+	]);
+
+	return {
+		bucket: "splatsafe-assets",
+		used_bytes: Number(totals?.used_bytes ?? 0),
+		max_bytes: R2_MAX_STORAGE_BYTES,
+		max_file_bytes: R2_MAX_FILE_BYTES,
+		object_count: Number(totals?.object_count ?? 0),
+		month,
+		class_a_ops: Number(monthly?.class_a_ops ?? 0),
+		max_class_a_ops: R2_MAX_CLASS_A_PER_MONTH,
+		class_b_ops: Number(monthly?.class_b_ops ?? 0),
+		max_class_b_ops: R2_MAX_CLASS_B_PER_MONTH,
+	};
 }
 
 function formatJob(row: JobRow) {
@@ -148,9 +204,225 @@ async function handleHealth(): Promise<Response> {
 		service: "splatsafe-smoke",
 		d1: d1Status,
 		modal_configured: isModalConfigured(),
-		r2_configured: false,
+		r2_configured: Boolean(env.R2),
 		timestamp: new Date().toISOString(),
 	});
+}
+
+async function handleStorageStatus(): Promise<Response> {
+	const quota = await getStorageStatus();
+	return jsonResponse(quota);
+}
+
+async function handleStoragePut(request: Request, url: URL): Promise<Response> {
+	const key = validateR2Key(url.searchParams.get("key"));
+	if (!key) {
+		return jsonResponse(
+			{
+				error:
+					"非法的对象 key（仅允许 smoke/、uploads/、scenes/ 前缀且不含 .. 或 //）",
+			},
+			400,
+		);
+	}
+
+	const rawLength = request.headers.get("Content-Length");
+	if (rawLength === null || !/^\d+$/.test(rawLength.trim())) {
+		return jsonResponse(
+			{ error: "缺少有效的 Content-Length 请求头，已拒绝上传以保护免费额度" },
+			411,
+		);
+	}
+	const contentLength = Number.parseInt(rawLength.trim(), 10);
+	if (!Number.isFinite(contentLength) || contentLength < 0) {
+		return jsonResponse({ error: "非法的 Content-Length" }, 400);
+	}
+	if (contentLength > R2_MAX_FILE_BYTES) {
+		logEvent("warn", "r2_put_rejected_file_limit", {
+			key,
+			contentLength,
+			maxFileBytes: R2_MAX_FILE_BYTES,
+		});
+		return jsonResponse(
+			{
+				error: `单个文件超过硬性上限（${R2_MAX_FILE_BYTES / (1024 * 1024)} MiB），已熔断拒绝写入`,
+				max_file_bytes: R2_MAX_FILE_BYTES,
+			},
+			413,
+		);
+	}
+
+	const quota = await getStorageStatus();
+	if (quota.class_a_ops >= R2_MAX_CLASS_A_PER_MONTH) {
+		logEvent("warn", "r2_put_rejected_class_a_limit", {
+			key,
+			classAOps: quota.class_a_ops,
+			maxClassAOps: R2_MAX_CLASS_A_PER_MONTH,
+		});
+		return jsonResponse(
+			{
+				error: "本月 R2 Class A 写入次数已达硬性熔断上限，已拒绝写入",
+				quota,
+			},
+			429,
+		);
+	}
+
+	const existing = await env.DB.prepare(
+		"SELECT size_bytes FROM r2_objects WHERE object_key = ?",
+	)
+		.bind(key)
+		.first<{ size_bytes: number }>();
+	const projectedBytes =
+		quota.used_bytes - Number(existing?.size_bytes ?? 0) + contentLength;
+	if (projectedBytes > R2_MAX_STORAGE_BYTES) {
+		logEvent("warn", "r2_put_rejected_storage_limit", {
+			key,
+			projectedBytes,
+			maxBytes: R2_MAX_STORAGE_BYTES,
+		});
+		return jsonResponse(
+			{
+				error: "R2 总存储已达 5 GiB 硬性熔断上限，已拒绝写入",
+				quota,
+			},
+			507,
+		);
+	}
+
+	const contentType =
+		request.headers.get("Content-Type")?.trim() || "application/octet-stream";
+
+	if (contentLength === 0) {
+		await env.R2.put(key, new ArrayBuffer(0), {
+			httpMetadata: { contentType },
+		});
+	} else {
+		if (!request.body) {
+			return jsonResponse({ error: "请求体为空" }, 400);
+		}
+		const fixed = new FixedLengthStream(contentLength);
+		const pipePromise = request.body.pipeTo(fixed.writable);
+		try {
+			await Promise.all([
+				pipePromise,
+				env.R2.put(key, fixed.readable, {
+					httpMetadata: { contentType },
+				}),
+			]);
+		} catch (err) {
+			logEvent("warn", "r2_put_stream_error", {
+				key,
+				error: err instanceof Error ? err.message : String(err),
+			});
+			return jsonResponse(
+				{ error: "上传内容长度与 Content-Length 不匹配或传输中断" },
+				400,
+			);
+		}
+	}
+
+	const now = new Date().toISOString();
+	const month = currentMonthUtc();
+	await env.DB.batch([
+		env.DB.prepare(
+			`INSERT INTO r2_monthly_usage (month, class_a_ops, class_b_ops, updated_at)
+			 VALUES (?, 1, 0, ?)
+			 ON CONFLICT(month) DO UPDATE SET
+			   class_a_ops = class_a_ops + 1,
+			   updated_at = excluded.updated_at`,
+		).bind(month, now),
+		env.DB.prepare(
+			`INSERT INTO r2_objects (object_key, size_bytes, content_type, created_at)
+			 VALUES (?, ?, ?, ?)
+			 ON CONFLICT(object_key) DO UPDATE SET
+			   size_bytes = excluded.size_bytes,
+			   content_type = excluded.content_type,
+			   created_at = excluded.created_at`,
+		).bind(key, contentLength, contentType, now),
+	]);
+
+	const updatedQuota = await getStorageStatus();
+	logEvent("log", "r2_object_put", {
+		key,
+		sizeBytes: contentLength,
+		classAOps: updatedQuota.class_a_ops,
+	});
+	return jsonResponse(
+		{
+			ok: true,
+			key,
+			size_bytes: contentLength,
+			content_type: contentType,
+			quota: updatedQuota,
+		},
+		201,
+	);
+}
+
+async function handleStorageGet(url: URL): Promise<Response> {
+	const key = validateR2Key(url.searchParams.get("key"));
+	if (!key) {
+		return jsonResponse({ error: "非法的对象 key" }, 400);
+	}
+
+	const quota = await getStorageStatus();
+	if (quota.class_b_ops >= R2_MAX_CLASS_B_PER_MONTH) {
+		logEvent("warn", "r2_get_rejected_class_b_limit", {
+			key,
+			classBOps: quota.class_b_ops,
+			maxClassBOps: R2_MAX_CLASS_B_PER_MONTH,
+		});
+		return jsonResponse(
+			{
+				error: "本月 R2 Class B 读取次数已达硬性熔断上限，已拒绝读取",
+				quota,
+			},
+			429,
+		);
+	}
+
+	const now = new Date().toISOString();
+	await env.DB.prepare(
+		`INSERT INTO r2_monthly_usage (month, class_a_ops, class_b_ops, updated_at)
+		 VALUES (?, 0, 1, ?)
+		 ON CONFLICT(month) DO UPDATE SET
+		   class_b_ops = class_b_ops + 1,
+		   updated_at = excluded.updated_at`,
+	)
+		.bind(quota.month, now)
+		.run();
+
+	const obj = await env.R2.get(key);
+	if (!obj) {
+		return jsonResponse({ error: "对象不存在" }, 404);
+	}
+
+	const headers = new Headers();
+	obj.writeHttpMetadata(headers);
+	if (!headers.has("Content-Type")) {
+		headers.set("Content-Type", "application/octet-stream");
+	}
+	headers.set("ETag", obj.httpEtag);
+	headers.set("Cache-Control", "public, max-age=3600");
+	return new Response(obj.body, { status: 200, headers });
+}
+
+async function handleStorageDelete(url: URL): Promise<Response> {
+	const key = validateR2Key(url.searchParams.get("key"));
+	if (!key) {
+		return jsonResponse({ error: "非法的对象 key" }, 400);
+	}
+
+	// DELETE is free on R2.
+	await env.R2.delete(key);
+	await env.DB.prepare("DELETE FROM r2_objects WHERE object_key = ?")
+		.bind(key)
+		.run();
+
+	const quota = await getStorageStatus();
+	logEvent("log", "r2_object_deleted", { key });
+	return jsonResponse({ ok: true, deleted: key, quota });
 }
 
 async function handleModalHealth(): Promise<Response> {
@@ -395,6 +667,18 @@ export default {
 		try {
 			if (pathname === "/api/health" && method === "GET") {
 				return await handleHealth();
+			}
+			if (pathname === "/api/storage/status" && method === "GET") {
+				return await handleStorageStatus();
+			}
+			if (pathname === "/api/storage/object" && method === "PUT") {
+				return await handleStoragePut(request, url);
+			}
+			if (pathname === "/api/storage/object" && method === "GET") {
+				return await handleStorageGet(url);
+			}
+			if (pathname === "/api/storage/object" && method === "DELETE") {
+				return await handleStorageDelete(url);
 			}
 			if (pathname === "/api/modal-health" && method === "GET") {
 				return await handleModalHealth();

@@ -163,6 +163,19 @@
 		</div>
 
 		<section class="card">
+			<h2 class="card-title">R2 存储与免费额度硬性熔断监控</h2>
+			<div id="r2Stats" class="gpu-grid" style="margin-top:0;margin-bottom:10px;">
+				<span>存储额度：<strong>读取中…</strong></span>
+			</div>
+			<div class="bar"><i id="r2Bar" style="width:2%"></i></div>
+			<div class="controls" style="margin-top:12px;">
+				<button class="btn-ghost" id="r2CheckBtn" type="button">执行 R2 写 → 读 → 删自检</button>
+				<span class="job-meta">单文件上限 50 MiB · 总存储硬上限 5 GiB · 月度 Class A 20万 / Class B 200万（远低于免费档）</span>
+			</div>
+			<div class="msg" id="r2Msg"></div>
+		</section>
+
+		<section class="card">
 			<h2 class="card-title">触发一次异步 GPU 实测任务</h2>
 			<div class="controls">
 				<input id="sceneInput" type="text" placeholder="场景标识（例如：corridor-smoke-01）" value="corridor-smoke-01" maxlength="64" />
@@ -191,6 +204,63 @@
 		const runBtn = document.getElementById("runBtn");
 		const pingModalBtn = document.getElementById("pingModalBtn");
 		const refreshBtn = document.getElementById("refreshBtn");
+		const r2StatsEl = document.getElementById("r2Stats");
+		const r2BarEl = document.getElementById("r2Bar");
+		const r2CheckBtn = document.getElementById("r2CheckBtn");
+		const r2MsgEl = document.getElementById("r2Msg");
+
+		function fmtBytes(n) {
+			if (n < 1024) return n + " B";
+			if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KiB";
+			if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MiB";
+			return (n / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
+		}
+
+		async function loadStorage() {
+			try {
+				const res = await fetch("/api/storage/status", { cache: "no-store" });
+				const q = await res.json();
+				const pct = Math.min(100, Math.max(1, (q.used_bytes / q.max_bytes) * 100));
+				r2BarEl.style.width = pct + "%";
+				r2StatsEl.innerHTML = `
+					<span>存储：<strong>${esc(fmtBytes(q.used_bytes))} / ${esc(fmtBytes(q.max_bytes))}</strong></span>
+					<span>对象数：<strong>${esc(q.object_count)}</strong></span>
+					<span>Class A（${esc(q.month)}）：<strong>${esc(q.class_a_ops)} / ${esc(q.max_class_a_ops.toLocaleString())}</strong></span>
+					<span>Class B（${esc(q.month)}）：<strong>${esc(q.class_b_ops)} / ${esc(q.max_class_b_ops.toLocaleString())}</strong></span>
+				`;
+			} catch (e) {
+				r2StatsEl.innerHTML = `<span style="color:var(--err)">R2 状态读取失败：${esc(e.message)}</span>`;
+			}
+		}
+
+		r2CheckBtn.onclick = async () => {
+			r2CheckBtn.disabled = true;
+			r2MsgEl.className = "msg";
+			r2MsgEl.textContent = "正在执行 R2 写入 → 读取 → 删除自检…";
+			const key = "smoke/ui-check-" + Date.now() + ".json";
+			const payload = JSON.stringify({ check: "splatsafe-r2", ts: new Date().toISOString() });
+			try {
+				const putRes = await fetch("/api/storage/object?key=" + encodeURIComponent(key), {
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: payload,
+				});
+				if (!putRes.ok) throw new Error("PUT HTTP " + putRes.status);
+				const getRes = await fetch("/api/storage/object?key=" + encodeURIComponent(key), { cache: "no-store" });
+				if (!getRes.ok) throw new Error("GET HTTP " + getRes.status);
+				const text = await getRes.text();
+				if (text !== payload) throw new Error("读回内容不一致");
+				const delRes = await fetch("/api/storage/object?key=" + encodeURIComponent(key), { method: "DELETE" });
+				if (!delRes.ok) throw new Error("DELETE HTTP " + delRes.status);
+				r2MsgEl.textContent = "R2 写 → 读 → 删自检通过，测试文件已立即清理。";
+				await loadStorage();
+			} catch (e) {
+				r2MsgEl.className = "msg err";
+				r2MsgEl.textContent = "R2 自检失败：" + e.message;
+			} finally {
+				r2CheckBtn.disabled = false;
+			}
+		};
 
 		const statusLabel = {
 			queued: "排队中",
@@ -316,9 +386,10 @@
 			}
 		};
 
-		refreshBtn.onclick = () => { loadHealth(); loadJobs(); };
+		refreshBtn.onclick = () => { loadHealth(); loadStorage(); loadJobs(); };
 
 		loadHealth();
+		loadStorage();
 		loadJobs();
 		setInterval(loadJobs, 2000);
 	</script>

@@ -20,6 +20,9 @@ export default defineConfig({
 				id: "e01cebcd-6f04-4f09-92dd-6e77923af26a",
 				name: "splatsafe-smoke",
 			}),
+			R2: bindings.r2({
+				name: "splatsafe-assets",
+			}),
 			ASSETS: bindings.assets(),
 			MODAL_API_URL: bindings.secret(),
 			MODAL_TRIGGER_TOKEN: bindings.secret(),
