@@ -1,0 +1,2004 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+	<title>SplatSafe · 地球仪反转报错动画</title>
+	<style>
+		:root {
+			color-scheme: dark;
+			--ui-bg: #07080c;
+			--ui-panel: #0e1017;
+			--ui-panel-2: #141722;
+			--ui-input: #0a0c12;
+			--ui-border: rgba(255, 255, 255, 0.09);
+			--ui-border-strong: rgba(255, 255, 255, 0.18);
+			--ui-text: #eceef4;
+			--ui-muted: #8b90a0;
+			--ui-accent: #ff6a2b;
+			--ui-accent-2: #feab3e;
+			--ui-err: #e53935;
+			--ui-err-light: #ff8a80;
+			--ui-radius: 12px;
+			--ui-radius-sm: 8px;
+		}
+
+		*, *::before, *::after {
+			box-sizing: border-box;
+		}
+
+		html, body {
+			margin: 0;
+			padding: 0;
+			min-block-size: 100dvh;
+			background: var(--ui-bg);
+			color: var(--ui-text);
+			font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+			-webkit-font-smoothing: antialiased;
+		}
+
+		button, input, select {
+			font: inherit;
+			color: inherit;
+		}
+
+		.app {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) 368px;
+			min-block-size: 100dvh;
+		}
+
+		/* Left Stage */
+		.stage-col {
+			display: grid;
+			grid-template-rows: auto minmax(0, 1fr) auto;
+			min-inline-size: 0;
+			background:
+				radial-gradient(circle at 50% 44%, rgba(229, 57, 53, 0.06), transparent 54%),
+				var(--ui-bg);
+		}
+
+		.topbar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+			padding: 12px 20px;
+			border-bottom: 1px solid var(--ui-border);
+			background: rgba(14, 16, 23, 0.72);
+			backdrop-filter: blur(12px);
+		}
+
+		.brand {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+			min-inline-size: 0;
+		}
+
+		.brand-badge {
+			inline-size: 28px;
+			block-size: 28px;
+			border-radius: 7px;
+			border: 1px solid var(--ui-border-strong);
+			overflow: hidden;
+			flex-shrink: 0;
+			display: grid;
+			place-items: center;
+			background: #0b0c11;
+		}
+
+		.brand h1 {
+			margin: 0;
+			font-size: 14px;
+			font-weight: 650;
+			letter-spacing: -0.01em;
+		}
+
+		.brand-sub {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+		}
+
+		.top-actions {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+
+		.stage-main {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 20px;
+			padding: 32px 24px;
+			min-block-size: 0;
+		}
+
+		.preview-wrap {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 14px;
+		}
+
+		.preview-card {
+			position: relative;
+			inline-size: min(360px, 84vw);
+			aspect-ratio: 1 / 1;
+			background: #0b0c11;
+			border: 1px solid rgba(255, 255, 255, 0.11);
+			border-radius: 20px;
+			overflow: hidden;
+			display: grid;
+			place-items: center;
+			cursor: pointer;
+			box-shadow:
+				0 28px 80px rgba(0, 0, 0, 0.68),
+				0 0 0 1px rgba(0, 0, 0, 0.5);
+			transition: inline-size 220ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 220ms ease, border-color 160ms ease;
+		}
+
+		.preview-card:hover {
+			border-color: rgba(255, 255, 255, 0.22);
+		}
+
+		.preview-card:focus-visible {
+			outline: 2px solid var(--ui-err-light);
+			outline-offset: 4px;
+		}
+
+		.preview-card.size-lg {
+			inline-size: min(360px, 84vw);
+			border-radius: 20px;
+		}
+
+		.preview-card.size-md {
+			inline-size: 160px;
+			border-radius: 16px;
+		}
+
+		.preview-card.size-sm {
+			inline-size: 72px;
+			border-radius: 12px;
+		}
+
+		#errorSvg {
+			display: block;
+			inline-size: 100%;
+			block-size: 100%;
+		}
+
+		.af-caption {
+			display: inline-flex;
+			align-items: center;
+			gap: 7px;
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11px;
+			letter-spacing: 0.16em;
+			color: var(--ui-muted);
+			min-block-size: 16px;
+			user-select: none;
+			transition: color 180ms ease;
+		}
+
+		.af-caption.hidden {
+			visibility: hidden;
+		}
+
+		.af-dot {
+			inline-size: 6px;
+			block-size: 6px;
+			border-radius: 50%;
+			background: var(--ui-accent);
+			transition: background 180ms ease, box-shadow 180ms ease;
+		}
+
+		.af-caption.amber {
+			color: #ffe2b3;
+		}
+
+		.af-caption.amber .af-dot {
+			background: var(--ui-accent-2);
+			box-shadow: 0 0 8px rgba(254, 171, 62, 0.6);
+		}
+
+		.af-caption.error {
+			color: #ffcdd2;
+		}
+
+		.af-caption.error .af-dot {
+			background: var(--ui-err);
+			box-shadow: 0 0 10px rgba(229, 57, 53, 0.8);
+		}
+
+		/* Telemetry */
+		.telemetry {
+			inline-size: min(380px, 88vw);
+			display: grid;
+			gap: 8px;
+		}
+
+		.telemetry-row {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 10px;
+			font-size: 11.5px;
+			color: var(--ui-muted);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.state-pill {
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+			padding: 3px 9px;
+			border-radius: 999px;
+			border: 1px solid var(--ui-border-strong);
+			background: var(--ui-panel);
+			font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+			font-size: 11.5px;
+			color: #ffd3bf;
+		}
+
+		.state-pill .pill-dot {
+			inline-size: 6px;
+			block-size: 6px;
+			border-radius: 50%;
+			background: var(--ui-accent);
+		}
+
+		.state-pill.phase-amber {
+			border-color: rgba(254, 171, 62, 0.48);
+			color: #ffe2b3;
+		}
+
+		.state-pill.phase-amber .pill-dot {
+			background: var(--ui-accent-2);
+		}
+
+		.state-pill.phase-err {
+			border-color: rgba(229, 57, 53, 0.55);
+			color: var(--ui-err-light);
+		}
+
+		.state-pill.phase-err .pill-dot {
+			background: var(--ui-err);
+		}
+
+		.phase-track {
+			inline-size: 100%;
+			block-size: 4px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.08);
+			overflow: hidden;
+		}
+
+		.phase-fill {
+			block-size: 100%;
+			inline-size: 0%;
+			border-radius: 999px;
+			background: linear-gradient(90deg, #ff561f, #cbcfd6 45%, #e53935);
+		}
+
+		/* Controls */
+		.quick-bar {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			gap: 10px;
+			flex-wrap: wrap;
+		}
+
+		.segmented {
+			display: inline-flex;
+			padding: 2px;
+			border-radius: 9px;
+			background: var(--ui-input);
+			border: 1px solid var(--ui-border);
+		}
+
+		.seg-btn {
+			border: 0;
+			background: transparent;
+			color: var(--ui-muted);
+			padding: 5px 10px;
+			border-radius: 7px;
+			font-size: 12px;
+			cursor: pointer;
+			transition: background 140ms ease, color 140ms ease;
+			white-space: nowrap;
+		}
+
+		.seg-btn:hover {
+			color: var(--ui-text);
+		}
+
+		.seg-btn[aria-pressed="true"] {
+			background: var(--ui-panel-2);
+			color: var(--ui-text);
+			box-shadow: inset 0 0 0 1px var(--ui-border-strong);
+		}
+
+		.btn {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 6px;
+			padding: 7px 13px;
+			border-radius: var(--ui-radius-sm);
+			border: 1px solid var(--ui-border-strong);
+			background: var(--ui-panel-2);
+			color: var(--ui-text);
+			font-size: 12px;
+			font-weight: 500;
+			cursor: pointer;
+			transition: background 140ms ease, border-color 140ms ease, transform 90ms ease, opacity 140ms ease;
+			white-space: nowrap;
+		}
+
+		.btn:hover:not(:disabled) {
+			background: #1c2030;
+			border-color: rgba(255, 255, 255, 0.28);
+		}
+
+		.btn:active:not(:disabled) {
+			transform: translateY(1px);
+		}
+
+		.btn:disabled {
+			opacity: 0.45;
+			cursor: not-allowed;
+		}
+
+		.btn-primary {
+			background: var(--ui-accent);
+			border-color: var(--ui-accent);
+			color: #0b0c11;
+			font-weight: 650;
+		}
+
+		.btn-primary:hover:not(:disabled) {
+			background: #ff7a42;
+			border-color: #ff7a42;
+		}
+
+		.btn-err {
+			background: var(--ui-err);
+			border-color: var(--ui-err);
+			color: #ffffff;
+			font-weight: 650;
+		}
+
+		.btn-err:hover:not(:disabled) {
+			background: #ef4945;
+			border-color: #ef4945;
+		}
+
+		.btn-ghost {
+			background: transparent;
+			border-color: var(--ui-border);
+			color: var(--ui-muted);
+		}
+
+		.btn-ghost:hover:not(:disabled) {
+			color: var(--ui-text);
+			background: rgba(255, 255, 255, 0.05);
+		}
+
+		.btn:focus-visible,
+		.seg-btn:focus-visible,
+		input:focus-visible {
+			outline: 2px solid var(--ui-err-light);
+			outline-offset: 2px;
+		}
+
+		.hidden {
+			display: none !important;
+		}
+
+		.kbd-hint {
+			font-size: 11px;
+			color: var(--ui-muted);
+			text-align: center;
+		}
+
+		.kbd-hint kbd {
+			display: inline-block;
+			padding: 1px 5px;
+			border-radius: 4px;
+			background: var(--ui-panel);
+			border: 1px solid var(--ui-border-strong);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 10.5px;
+			color: #cfd4e2;
+		}
+
+		/* Export Bar */
+		.export-bar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+			padding: 12px 20px;
+			border-top: 1px solid var(--ui-border);
+			background: rgba(14, 16, 23, 0.8);
+			backdrop-filter: blur(12px);
+		}
+
+		.export-group {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+
+		.export-note {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+		}
+
+		/* Inspector */
+		.inspector {
+			border-left: 1px solid var(--ui-border);
+			background: var(--ui-panel);
+			display: flex;
+			flex-direction: column;
+			max-block-size: 100dvh;
+			overflow-y: auto;
+			scrollbar-width: thin;
+			scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+		}
+
+		.inspector-head {
+			position: sticky;
+			top: 0;
+			z-index: 4;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			padding: 12px 16px;
+			background: rgba(14, 16, 23, 0.92);
+			backdrop-filter: blur(10px);
+			border-bottom: 1px solid var(--ui-border);
+		}
+
+		.inspector-head h2 {
+			margin: 0;
+			font-size: 13px;
+			font-weight: 650;
+		}
+
+		.inspector-head span {
+			font-size: 11px;
+			color: var(--ui-muted);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+		}
+
+		.panel-section {
+			padding: 14px 16px;
+			border-bottom: 1px solid var(--ui-border);
+			display: grid;
+			gap: 11px;
+		}
+
+		.section-title {
+			font-size: 12px;
+			font-weight: 600;
+			color: #dde1ec;
+			display: flex;
+			align-items: center;
+			gap: 7px;
+		}
+
+		.section-dot {
+			inline-size: 8px;
+			block-size: 8px;
+			border-radius: 50%;
+			flex-shrink: 0;
+		}
+
+		.ctrl-row {
+			display: grid;
+			grid-template-columns: 86px minmax(0, 1fr) 62px;
+			align-items: center;
+			gap: 8px;
+		}
+
+		.ctrl-label {
+			font-size: 12px;
+			color: var(--ui-muted);
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		input[type="range"] {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 100%;
+			block-size: 18px;
+			background: transparent;
+			cursor: pointer;
+			margin: 0;
+		}
+
+		input[type="range"]::-webkit-slider-runnable-track {
+			block-size: 4px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.14);
+		}
+
+		input[type="range"]::-webkit-slider-thumb {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 13px;
+			block-size: 13px;
+			margin-top: -4.5px;
+			border-radius: 50%;
+			background: #eceef4;
+			border: 2px solid #0b0c11;
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+			transition: transform 100ms ease, background 120ms ease;
+		}
+
+		input[type="range"]:hover::-webkit-slider-thumb {
+			background: var(--ui-err-light);
+			transform: scale(1.08);
+		}
+
+		input[type="range"]::-moz-range-track {
+			block-size: 4px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.14);
+		}
+
+		input[type="range"]::-moz-range-thumb {
+			inline-size: 13px;
+			block-size: 13px;
+			border-radius: 50%;
+			background: #eceef4;
+			border: 2px solid #0b0c11;
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+		}
+
+		.num-input {
+			inline-size: 100%;
+			padding: 4px 6px;
+			border-radius: 6px;
+			border: 1px solid var(--ui-border);
+			background: var(--ui-input);
+			color: var(--ui-text);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11.5px;
+			text-align: right;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.color-row {
+			display: grid;
+			grid-template-columns: 86px 30px minmax(0, 1fr);
+			align-items: center;
+			gap: 8px;
+		}
+
+		input[type="color"] {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 30px;
+			block-size: 26px;
+			border: 1px solid var(--ui-border-strong);
+			border-radius: 6px;
+			padding: 0;
+			background: transparent;
+			cursor: pointer;
+			overflow: hidden;
+		}
+
+		input[type="color"]::-webkit-color-swatch-wrapper {
+			padding: 0;
+		}
+
+		input[type="color"]::-webkit-color-swatch {
+			border: 0;
+		}
+
+		input[type="color"]::-moz-color-swatch {
+			border: 0;
+		}
+
+		.hex-input {
+			inline-size: 100%;
+			padding: 4px 8px;
+			border-radius: 6px;
+			border: 1px solid var(--ui-border);
+			background: var(--ui-input);
+			color: var(--ui-text);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 12px;
+			text-transform: lowercase;
+		}
+
+		.switch-row {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 10px;
+			cursor: pointer;
+			user-select: none;
+			font-size: 12px;
+			color: #cfd4e2;
+		}
+
+		.switch-row input[type="checkbox"] {
+			accent-color: var(--ui-err);
+			inline-size: 15px;
+			block-size: 15px;
+			cursor: pointer;
+		}
+
+		.note-box {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+			padding: 9px 11px;
+			border-radius: 8px;
+			background: rgba(255, 255, 255, 0.03);
+			border: 1px dashed var(--ui-border);
+			line-height: 1.55;
+		}
+
+		.note-box code {
+			color: var(--ui-err-light);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11px;
+		}
+
+		.toast {
+			position: fixed;
+			left: 50%;
+			bottom: 24px;
+			transform: translateX(-50%) translateY(14px);
+			padding: 8px 16px;
+			border-radius: 999px;
+			background: #1b2030;
+			border: 1px solid rgba(255, 255, 255, 0.18);
+			color: #f4f6fb;
+			font-size: 12.5px;
+			box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+			opacity: 0;
+			pointer-events: none;
+			transition: opacity 180ms ease, transform 180ms ease;
+			z-index: 999;
+		}
+
+		.toast.show {
+			opacity: 1;
+			transform: translateX(-50%) translateY(0);
+		}
+
+		@media (max-width: 920px) {
+			.app {
+				grid-template-columns: 1fr;
+			}
+			.inspector {
+				border-left: 0;
+				border-top: 1px solid var(--ui-border);
+				max-block-size: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<div class="app">
+		<!-- Left Stage -->
+		<div class="stage-col">
+			<header class="topbar">
+				<div class="brand">
+					<div class="brand-badge" aria-hidden="true">
+						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="28" height="28">
+							<rect width="1000" height="1000" fill="#0b0c11" />
+							<circle cx="500" cy="500" r="240" fill="#e53935" />
+							<path d="M 418 418 L 582 582 M 582 418 L 418 582" fill="none" stroke="#fefefe" stroke-width="46" stroke-linecap="round" />
+						</svg>
+					</div>
+					<div>
+						<h1>SplatSafe 地球仪反转报错动画</h1>
+						<div class="brand-sub">四角平滑围成圆环 → 球体自右向左转入红底白叉 → 轻微失稳震动两下</div>
+					</div>
+				</div>
+
+				<div class="top-actions">
+					<div class="segmented" role="group" aria-label="入口流程">
+						<button type="button" class="seg-btn" data-entry="short" aria-pressed="true">短时 → 报错</button>
+						<button type="button" class="seg-btn" data-entry="long" aria-pressed="false">长时 → 报错</button>
+						<button type="button" class="seg-btn" data-entry="error-only" aria-pressed="false">仅成圆报错</button>
+					</div>
+
+					<div class="segmented" role="group" aria-label="尺寸预设">
+						<button type="button" class="seg-btn" data-size="lg" aria-pressed="true">大 360px</button>
+						<button type="button" class="seg-btn" data-size="md" aria-pressed="false">中 160px</button>
+						<button type="button" class="seg-btn" data-size="sm" aria-pressed="false">小 72px</button>
+					</div>
+
+					<button type="button" class="btn btn-ghost" id="resetBtn">重置参数</button>
+				</div>
+			</header>
+
+			<main class="stage-main">
+				<div class="preview-wrap">
+					<div
+						class="preview-card size-lg"
+						id="previewCard"
+						role="button"
+						tabindex="0"
+						aria-label="点击重播报错动画"
+						title="点击重播（Space）"
+					>
+						<svg
+							id="errorSvg"
+							xmlns="http://www.w3.org/2000/svg"
+							viewBox="0 0 1000 1000"
+							role="img"
+							aria-label="SplatSafe 地球仪反转报错动画预览"
+						>
+							<defs>
+								<clipPath id="big-splat-clip">
+									<ellipse id="clipBigEllipse" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" />
+								</clipPath>
+								<clipPath id="globe-clip">
+									<circle cx="500" cy="500" r="200" />
+								</clipPath>
+								<filter id="splat-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+									<feGaussianBlur id="splatBlurNode" stdDeviation="0" />
+								</filter>
+								<linearGradient id="globeShadeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+									<stop offset="0%" stop-color="#000" stop-opacity="0.5" />
+									<stop offset="30%" stop-color="#000" stop-opacity="0" />
+									<stop offset="70%" stop-color="#000" stop-opacity="0" />
+									<stop offset="100%" stop-color="#000" stop-opacity="0.5" />
+								</linearGradient>
+							</defs>
+
+							<rect width="1000" height="1000" fill="#0b0c11" />
+
+							<g id="globeShakeGroup">
+								<!-- Clipped only during spinning / shaking / errored so blurred splats never cut off -->
+								<g id="globeClipGroup">
+									<!-- Exiting Orange SplatSafe Ellipses -->
+									<g id="splatsWrap">
+										<g id="splatsGroup" style="isolation: isolate;">
+											<ellipse id="bigEllipse" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+											<ellipse id="smallEllipse" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+											<g clip-path="url(#big-splat-clip)">
+												<ellipse id="overlapEllipse" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" />
+											</g>
+										</g>
+									</g>
+
+									<!-- Entering Red Hemisphere Lune -->
+									<path id="redLunePath" fill="#e53935" opacity="0" d="" />
+
+									<!-- Entering White Cross -->
+									<g id="errorCrossGroup" opacity="0">
+										<path d="M 432 432 L 568 568" fill="none" stroke="#fefefe" stroke-width="33" stroke-linecap="round" />
+										<path d="M 568 432 L 432 568" fill="none" stroke="#fefefe" stroke-width="33" stroke-linecap="round" />
+									</g>
+
+									<!-- Temporary Spherical Rim Shading (strictly 0 at rest) -->
+									<circle id="globeShade" cx="500" cy="500" r="200" fill="url(#globeShadeGrad)" opacity="0" style="pointer-events: none;" />
+								</g>
+
+								<!-- Four Viewfinder Brackets -> Exact r=200 Seamless Circle -->
+								<g id="bracketsGroup" fill="none" stroke="#cbcfd6" stroke-width="5.5" stroke-linecap="butt" stroke-linejoin="miter">
+									<g id="bracketTL"><path id="pathTL" d="" /></g>
+									<g id="bracketTR"><path id="pathTR" d="" /></g>
+									<g id="bracketBR"><path id="pathBR" d="" /></g>
+									<g id="bracketBL"><path id="pathBL" d="" /></g>
+								</g>
+							</g>
+						</svg>
+					</div>
+
+					<div class="af-caption hidden" id="afCaption" aria-live="polite">
+						<span class="af-dot" aria-hidden="true"></span>
+						<span id="afCaptionText">AF · FOCUSING</span>
+					</div>
+				</div>
+
+				<div class="telemetry" aria-hidden="true">
+					<div class="telemetry-row">
+						<span class="state-pill" id="statePill">
+							<span class="pill-dot"></span>
+							<span id="stateLabel">对焦准备中</span>
+						</span>
+						<span id="detailReadout">0.0 s</span>
+					</div>
+					<div class="phase-track">
+						<div class="phase-fill" id="phaseFill"></div>
+					</div>
+				</div>
+
+				<div class="quick-bar">
+					<button type="button" class="btn btn-primary" id="replayBtn">↻ 重播动画 (Space)</button>
+					<button type="button" class="btn btn-err hidden" id="failBtn">✕ 模拟后端返回错误 (Enter)</button>
+					<button type="button" class="btn btn-ghost hidden" id="sim3sBtn">⏱ 模拟 3s 报错请求</button>
+				</div>
+
+				<div class="kbd-hint" id="kbdHint">
+					点击画布或按 <kbd>Space</kbd> 随时重播完整流程；顶部可切换「短时 → 报错 / 长时 → 报错 / 仅成圆报错」
+				</div>
+			</main>
+
+			<footer class="export-bar">
+				<div class="export-group">
+					<button type="button" class="btn btn-primary" id="copyCodeBtn">复制当前模式独立 HTML</button>
+					<button type="button" class="btn" id="downloadHtmlBtn">下载独立 HTML</button>
+				</div>
+				<div class="export-note">导出暴露 <code>window.splatSafeErrorLoader.fail()</code></div>
+			</footer>
+		</div>
+
+		<!-- Right Tuning Panel -->
+		<aside class="inspector" aria-label="报错动画参数面板">
+			<div class="inspector-head">
+				<h2>错误转入参数</h2>
+				<span>Globe Error</span>
+			</div>
+
+			<section class="panel-section">
+				<div class="section-title">
+					<span class="section-dot" style="background: #e53935;"></span>
+					<span>围圆 → 地球仪转入 → 震动两下</span>
+				</div>
+				<div id="errorControls" style="display: grid; gap: 10px;"></div>
+				<div class="color-row">
+					<label class="ctrl-label" for="errorColorHex">错误红色</label>
+					<input type="color" id="errorColorPicker" value="#e53935" aria-label="错误红色选择器" />
+					<input type="text" class="hex-input" id="errorColorHex" value="#e53935" maxlength="7" />
+				</div>
+			</section>
+
+			<section class="panel-section">
+				<div class="section-title">
+					<span class="section-dot" style="background: #ff8a80;"></span>
+					<span>细节开关</span>
+				</div>
+				<label class="switch-row">
+					<span>保留外围银色圆环</span>
+					<input type="checkbox" id="toggleKeepRing" checked />
+				</label>
+				<label class="switch-row">
+					<span>转动时地球仪微阴影</span>
+					<input type="checkbox" id="toggleShading" checked />
+				</label>
+				<label class="switch-row">
+					<span>合焦微闪光（框体瞬时提亮）</span>
+					<input type="checkbox" id="toggleFlash" checked />
+				</label>
+				<label class="switch-row">
+					<span>显示状态字（AF / ERROR）</span>
+					<input type="checkbox" id="toggleCaption" />
+				</label>
+				<div class="note-box">
+					四个直角通过 2 段三次贝塞尔精准插值融合成 <code>r=200</code> 完整圆环；红色球面与白叉自右向左经线推进，结束后带轻微失稳左-右-左-右衰减震动两下并归零为纯平错误图标。<br />
+					接入调用：<code>await window.splatSafeErrorLoader.fail();</code>
+				</div>
+			</section>
+		</aside>
+	</div>
+
+	<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+	<script>
+		(() => {
+			"use strict";
+
+			const ICON = {
+				bracketStroke: [203, 207, 214], // #cbcfd6
+				big: { cx: 522.3, cy: 479.7, rx: 213, ry: 136, angle: 45 },
+				small: { cx: 427.8, cy: 574.5, rx: 129.5, ry: 83, angle: 45 },
+				// Short loader defaults (v1)
+				preBlurMs: 650,
+				bracketDuration: 500,
+				initSpread: 72,
+				contractDepth: 28,
+				bounce: 0.62,
+				initBlur: 30,
+				breathScale: 1.08,
+				drift: 8,
+				// Long loader defaults (v2)
+				huntPeriodMs: 1600,
+				minCycles: 1,
+				minBlur: 4.5,
+			};
+
+			const DEFAULTS = {
+				errorHoldMs: 220,
+				ringMorphMs: 440,
+				spinMs: 620,
+				shakeMs: 460,
+				shakeAmp: 16,
+				errorColor: "#e53935",
+				keepRingOnError: true,
+				globeShading: true,
+				afFlash: true,
+				showCaption: false,
+			};
+
+			const state = { ...DEFAULTS };
+			let entryMode = "short"; // 'short' | 'long' | 'error-only'
+
+			// Exact 2-segment cubic Bezier corner -> quarter-circle morph geometry (R=200 around 500,500)
+			const R = 200;
+			const H = R * (4 / 3) * Math.tan(Math.PI / 16); // ≈ 53.0433
+			const SQ = R * Math.SQRT1_2; // ≈ 141.4214
+			const HS = H * Math.SQRT1_2;
+
+			const rot90 = ([x, y]) => [1000 - y, x];
+			const makeCornerSet = (pts) => {
+				const tl = pts;
+				const tr = tl.map(rot90);
+				const br = tr.map(rot90);
+				const bl = br.map(rot90);
+				return { tl, tr, br, bl };
+			};
+
+			const BRACKET_START = makeCornerSet([
+				[200.75, 324.5],
+				[200.75, 283.25],
+				[200.75, 242.0],
+				[200.75, 200.75],
+				[242.0, 200.75],
+				[283.25, 200.75],
+				[324.5, 200.75],
+			]);
+
+			const BRACKET_END = makeCornerSet([
+				[300, 500],
+				[300, 500 - H],
+				[500 - SQ - HS, 500 - SQ + HS],
+				[500 - SQ, 500 - SQ],
+				[500 - SQ + HS, 500 - SQ - HS],
+				[500 - H, 300],
+				[500, 300],
+			]);
+
+			function morphPath(a, b, m) {
+				const p = a.map((pt, i) => [
+					pt[0] + (b[i][0] - pt[0]) * m,
+					pt[1] + (b[i][1] - pt[1]) * m,
+				]);
+				const f = (n) => n.toFixed(2);
+				return `M ${f(p[0][0])} ${f(p[0][1])} C ${f(p[1][0])} ${f(p[1][1])} ${f(p[2][0])} ${f(p[2][1])} ${f(p[3][0])} ${f(p[3][1])} C ${f(p[4][0])} ${f(p[4][1])} ${f(p[5][0])} ${f(p[5][1])} ${f(p[6][0])} ${f(p[6][1])}`;
+			}
+
+			// State machine:
+			// 'pre-short' | 'loading' | 'settling' | 'locking' | 'holding' | 'ring-morph' | 'spinning' | 'shaking' | 'errored'
+			let phase = "pre-short";
+			let rafId = 0;
+			let startTime = 0;
+			let phaseStart = 0;
+			let targetCycle = 1;
+			let settleEndMs = 0;
+			let simTimer = 0;
+			let simCountdownId = 0;
+			let failResolve = null;
+			let toastTimer = null;
+
+			const $ = (id) => document.getElementById(id);
+			const previewCard = $("previewCard");
+			const globeShakeGroup = $("globeShakeGroup");
+			const globeClipGroup = $("globeClipGroup");
+			const splatsWrap = $("splatsWrap");
+			const splatsGroup = $("splatsGroup");
+			const splatBlurNode = $("splatBlurNode");
+			const bigEllipse = $("bigEllipse");
+			const clipBigEllipse = $("clipBigEllipse");
+			const smallEllipse = $("smallEllipse");
+			const overlapEllipse = $("overlapEllipse");
+
+			const redLunePath = $("redLunePath");
+			const errorCrossGroup = $("errorCrossGroup");
+			const globeShade = $("globeShade");
+
+			const bracketsGroup = $("bracketsGroup");
+			const bracketTL = $("bracketTL");
+			const bracketTR = $("bracketTR");
+			const bracketBR = $("bracketBR");
+			const bracketBL = $("bracketBL");
+			const pathTL = $("pathTL");
+			const pathTR = $("pathTR");
+			const pathBR = $("pathBR");
+			const pathBL = $("pathBL");
+
+			const afCaption = $("afCaption");
+			const afCaptionText = $("afCaptionText");
+			const statePill = $("statePill");
+			const stateLabel = $("stateLabel");
+			const detailReadout = $("detailReadout");
+			const phaseFill = $("phaseFill");
+			const failBtn = $("failBtn");
+			const sim3sBtn = $("sim3sBtn");
+			const kbdHint = $("kbdHint");
+			const toastEl = $("toast");
+
+			// Math helpers
+			const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
+			const smoothstep = (e0, e1, x) => {
+				const t = clamp((x - e0) / (e1 - e0), 0, 1);
+				return t * t * (3 - 2 * t);
+			};
+			const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+			const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+			function cubicBezierY(x, x1, y1, x2, y2) {
+				if (x <= 0) return 0;
+				if (x >= 1) return 1;
+				const sampleX = (t) => 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t;
+				const sampleDX = (t) => 3 * (1 - t) * (1 - t) * x1 + 6 * (1 - t) * t * (x2 - x1) + 3 * t * t * (1 - x2);
+				const sampleY = (t) => 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t;
+				let t = x;
+				for (let i = 0; i < 6; i++) {
+					const err = sampleX(t) - x;
+					const dx = sampleDX(t);
+					if (Math.abs(err) < 1e-4 || Math.abs(dx) < 1e-5) break;
+					t = clamp(t - err / dx, 0, 1);
+				}
+				return clamp(sampleY(t), 0, 1);
+			}
+
+			const fmt = (n) => {
+				const r = Math.round(n * 100) / 100;
+				return Number.isInteger(r) ? String(r) : String(r);
+			};
+
+			function normalizeHex(val) {
+				if (typeof val !== "string") return null;
+				const s = val.trim().toLowerCase();
+				if (/^#[0-9a-f]{6}$/.test(s)) return s;
+				if (/^[0-9a-f]{6}$/.test(s)) return `#${s}`;
+				if (/^#[0-9a-f]{3}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+				return null;
+			}
+
+			function showToast(msg) {
+				toastEl.textContent = msg;
+				toastEl.classList.add("show");
+				clearTimeout(toastTimer);
+				toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2000);
+			}
+
+			function setEllipse(el, cx, cy, rx, ry, angle) {
+				el.setAttribute("cx", fmt(cx));
+				el.setAttribute("cy", fmt(cy));
+				el.setAttribute("rx", fmt(rx));
+				el.setAttribute("ry", fmt(ry));
+				el.setAttribute("transform", `rotate(${fmt(angle)} ${fmt(cx)} ${fmt(cy)})`);
+			}
+
+			function setScaleCenter(el, scale) {
+				if (Math.abs(scale - 1) < 0.0005) {
+					el.removeAttribute("transform");
+				} else {
+					el.setAttribute(
+						"transform",
+						`translate(500 500) scale(${scale.toFixed(4)}) translate(-500 -500)`,
+					);
+				}
+			}
+
+			function setClipped(on) {
+				if (on) globeClipGroup.setAttribute("clip-path", "url(#globe-clip)");
+				else globeClipGroup.removeAttribute("clip-path");
+			}
+
+			function renderBrackets(morphT, opacity, d, strokeColor = "#cbcfd6") {
+				const m = clamp(morphT, 0, 1);
+				pathTL.setAttribute("d", morphPath(BRACKET_START.tl, BRACKET_END.tl, m));
+				pathTR.setAttribute("d", morphPath(BRACKET_START.tr, BRACKET_END.tr, m));
+				pathBR.setAttribute("d", morphPath(BRACKET_START.br, BRACKET_END.br, m));
+				pathBL.setAttribute("d", morphPath(BRACKET_START.bl, BRACKET_END.bl, m));
+
+				bracketsGroup.setAttribute("stroke-linecap", m > 0.1 ? "round" : "butt");
+				bracketsGroup.setAttribute("opacity", fmt(opacity));
+				bracketsGroup.setAttribute("stroke", strokeColor);
+				bracketTL.setAttribute("transform", `translate(${fmt(-d)} ${fmt(-d)})`);
+				bracketTR.setAttribute("transform", `translate(${fmt(d)} ${fmt(-d)})`);
+				bracketBR.setAttribute("transform", `translate(${fmt(d)} ${fmt(d)})`);
+				bracketBL.setAttribute("transform", `translate(${fmt(-d)} ${fmt(d)})`);
+			}
+
+			function renderSplats(pose) {
+				if (pose.blur <= 0.05) {
+					splatsGroup.removeAttribute("filter");
+				} else {
+					splatBlurNode.setAttribute("stdDeviation", fmt(pose.blur));
+					splatsGroup.setAttribute("filter", "url(#splat-blur)");
+				}
+				splatsGroup.setAttribute("opacity", fmt(pose.opacity));
+				setScaleCenter(splatsGroup, pose.scale);
+				setEllipse(bigEllipse, pose.bigX, pose.bigY, ICON.big.rx, ICON.big.ry, ICON.big.angle);
+				setEllipse(clipBigEllipse, pose.bigX, pose.bigY, ICON.big.rx, ICON.big.ry, ICON.big.angle);
+				setEllipse(smallEllipse, pose.smallX, pose.smallY, ICON.small.rx, ICON.small.ry, ICON.small.angle);
+				setEllipse(overlapEllipse, pose.smallX, pose.smallY, ICON.small.rx, ICON.small.ry, ICON.small.angle);
+			}
+
+			function renderRedLune(alpha) {
+				redLunePath.setAttribute("fill", state.errorColor);
+				if (alpha <= 0.002) {
+					redLunePath.setAttribute("opacity", "0");
+					return;
+				}
+				redLunePath.setAttribute("opacity", "1");
+				if (alpha >= Math.PI - 0.002) {
+					redLunePath.setAttribute("d", "M 500 300 A 200 200 0 1 1 500 700 A 200 200 0 1 1 500 300 Z");
+					return;
+				}
+				const c = Math.cos(clamp(alpha, 0, Math.PI));
+				const rx = R * Math.abs(c);
+				let d = "M 500 300 A 200 200 0 0 1 500 700 ";
+				if (rx < 0.3) {
+					d += "L 500 300 Z";
+				} else {
+					d += `A ${rx.toFixed(2)} 200 0 0 ${c >= 0 ? 0 : 1} 500 300 Z`;
+				}
+				redLunePath.setAttribute("d", d);
+			}
+
+			function hideErrorLayers() {
+				renderRedLune(0);
+				errorCrossGroup.setAttribute("opacity", "0");
+				globeShade.setAttribute("opacity", "0");
+				globeShakeGroup.removeAttribute("transform");
+			}
+
+			function restingPose() {
+				return {
+					blur: 0,
+					scale: 1,
+					opacity: 1,
+					bigX: ICON.big.cx,
+					bigY: ICON.big.cy,
+					smallX: ICON.small.cx,
+					smallY: ICON.small.cy,
+				};
+			}
+
+			function crestPose() {
+				return {
+					blur: ICON.initBlur,
+					scale: ICON.breathScale,
+					opacity: 0.78,
+					bigX: ICON.big.cx + ICON.drift,
+					bigY: ICON.big.cy - ICON.drift,
+					smallX: ICON.small.cx - ICON.drift,
+					smallY: ICON.small.cy + ICON.drift,
+				};
+			}
+
+			function evalHuntPose(elapsedMs) {
+				const period = ICON.huntPeriodMs;
+				const ci = Math.floor(elapsedMs / period);
+				const f = (elapsedMs % period) / period;
+				const fw = f + 0.06 * Math.sin(2 * Math.PI * f);
+				const depth = 0.84 + 0.16 * Math.sin(ci * 2.1 + 0.6);
+				const s = clamp(1 - Math.pow(0.5 * (1 - Math.cos(2 * Math.PI * fw)), 1.15) * depth, 0, 1);
+				const off = ICON.drift * (0.25 + 0.75 * s);
+				const sway = ICON.drift * 0.22 * Math.sin(2 * Math.PI * f) * (1 - s);
+				return {
+					blur: ICON.minBlur + (ICON.initBlur - ICON.minBlur) * s,
+					scale: 1 + (ICON.breathScale - 1) * s,
+					opacity: 0.96 - 0.18 * s,
+					bigX: ICON.big.cx + off + sway,
+					bigY: ICON.big.cy - off + sway * 0.5,
+					smallX: ICON.small.cx - off - sway * 0.6,
+					smallY: ICON.small.cy + off - sway * 0.4,
+				};
+			}
+
+			function computeFlashStroke(bu) {
+				if (state.afFlash && bu >= 0.34 && bu <= 0.56) {
+					const mix = Math.sin((Math.PI * (bu - 0.34)) / 0.22) * 0.65;
+					const r = Math.round(ICON.bracketStroke[0] + (255 - ICON.bracketStroke[0]) * mix);
+					const g = Math.round(ICON.bracketStroke[1] + (255 - ICON.bracketStroke[1]) * mix);
+					const b = Math.round(ICON.bracketStroke[2] + (255 - ICON.bracketStroke[2]) * mix);
+					return `rgb(${r}, ${g}, ${b})`;
+				}
+				return "#cbcfd6";
+			}
+
+			function bracketElasticOffset(bu) {
+				if (bu <= 0.36) {
+					return ICON.initSpread + (-ICON.contractDepth - ICON.initSpread) * easeOutCubic(bu / 0.36);
+				}
+				const p = (bu - 0.36) / 0.64;
+				const damping = 6.9 - ICON.bounce * 5.0;
+				const taper = 1 - smoothstep(0.86, 1.0, p);
+				return -ICON.contractDepth * Math.exp(-damping * p) * Math.cos(Math.PI * 2.2 * p) * taper;
+			}
+
+			function updateTelemetry(elapsedMs, pct) {
+				statePill.classList.remove("phase-amber", "phase-err");
+				afCaption.classList.remove("amber", "error");
+				const sec = `${(elapsedMs / 1000).toFixed(1)} s`;
+
+				if (phase === "pre-short") {
+					stateLabel.textContent = "短时对焦中";
+					afCaptionText.textContent = "AF · FOCUSING";
+				} else if (phase === "loading") {
+					stateLabel.textContent = "拉风箱等待验证";
+					afCaptionText.textContent = "AF · HUNTING";
+				} else if (phase === "settling") {
+					statePill.classList.add("phase-amber");
+					afCaption.classList.add("amber");
+					stateLabel.textContent = "已返回 · 完成本轮回拉";
+					afCaptionText.textContent = "AF · RETURNING";
+				} else if (phase === "locking") {
+					statePill.classList.add("phase-amber");
+					afCaption.classList.add("amber");
+					stateLabel.textContent = "从容收焦 + 对焦框锁定";
+					afCaptionText.textContent = "AF · LOCKING";
+				} else if (phase === "holding") {
+					statePill.classList.add("phase-amber");
+					afCaption.classList.add("amber");
+					stateLabel.textContent = "图标定格 · 准备围圆";
+					afCaptionText.textContent = "AF · LOCKED";
+				} else if (phase === "ring-morph") {
+					statePill.classList.add("phase-amber");
+					afCaption.classList.add("amber");
+					stateLabel.textContent = "对焦框围成圆形";
+					afCaptionText.textContent = "TRANSITION";
+				} else if (phase === "spinning") {
+					statePill.classList.add("phase-err");
+					afCaption.classList.add("error");
+					stateLabel.textContent = "地球仪自右向左转入";
+					afCaptionText.textContent = "ERROR";
+				} else if (phase === "shaking") {
+					statePill.classList.add("phase-err");
+					afCaption.classList.add("error");
+					stateLabel.textContent = "失稳震动两下";
+					afCaptionText.textContent = "ERROR";
+				} else {
+					statePill.classList.add("phase-err");
+					afCaption.classList.add("error");
+					stateLabel.textContent = "错误状态已定格 (errored)";
+					afCaptionText.textContent = "ERROR";
+				}
+
+				failBtn.disabled = phase !== "loading";
+				detailReadout.textContent = sec;
+				phaseFill.style.inlineSize = `${clamp(pct, 0, 100).toFixed(1)}%`;
+			}
+
+			function clearSimTimers() {
+				if (simTimer) {
+					clearTimeout(simTimer);
+					simTimer = 0;
+				}
+				if (simCountdownId) {
+					clearInterval(simCountdownId);
+					simCountdownId = 0;
+				}
+				sim3sBtn.textContent = "⏱ 模拟 3s 报错请求";
+				sim3sBtn.disabled = false;
+			}
+
+			function stopLoop() {
+				if (rafId) {
+					cancelAnimationFrame(rafId);
+					rafId = 0;
+				}
+			}
+
+			function enterPhase(nextPhase, now) {
+				phase = nextPhase;
+				phaseStart = now;
+			}
+
+			function renderGlobeSpin(g) {
+				setClipped(true);
+				const alpha = cubicBezierY(g, 0.36, 0.04, 0.28, 1.0) * Math.PI;
+
+				// Exiting orange splats (left hemisphere)
+				if (alpha < Math.PI / 2) {
+					const tx = -R * Math.sin(alpha);
+					const sx = Math.cos(alpha);
+					const sy = 0.94 + 0.06 * sx;
+					const op = smoothstep(Math.PI / 2, Math.PI * 0.32, alpha);
+					splatsWrap.setAttribute(
+						"transform",
+						`translate(${(500 + tx).toFixed(2)} 500) scale(${(sx * 0.72).toFixed(4)} ${(sy * 0.72).toFixed(4)}) translate(-500 -500)`,
+					);
+					splatsWrap.setAttribute("opacity", op.toFixed(3));
+					renderSplats(restingPose());
+				} else {
+					splatsWrap.setAttribute("opacity", "0");
+				}
+
+				// Entering red hemisphere lune
+				renderRedLune(alpha);
+
+				// Entering white cross (right-to-left)
+				if (alpha > Math.PI / 2) {
+					const phi = Math.PI - alpha;
+					const tx = R * Math.sin(phi);
+					const sx = Math.cos(phi);
+					const sy = 0.94 + 0.06 * sx;
+					const op = smoothstep(Math.PI / 2, Math.PI * 0.62, alpha);
+					errorCrossGroup.setAttribute(
+						"transform",
+						`translate(${(500 + tx).toFixed(2)} 500) scale(${sx.toFixed(4)} ${sy.toFixed(4)}) translate(-500 -500)`,
+					);
+					errorCrossGroup.setAttribute("opacity", op.toFixed(3));
+				} else {
+					errorCrossGroup.setAttribute("opacity", "0");
+				}
+
+				// Temporary spherical rim shading
+				globeShade.setAttribute("opacity", state.globeShading ? (0.35 * Math.sin(Math.PI * g)).toFixed(3) : "0");
+
+				// Outer ring
+				const ringOp = state.keepRingOnError ? 1 : 1 - smoothstep(0.65, 1.0, g);
+				renderBrackets(1, ringOp, 0, "#cbcfd6");
+				globeShakeGroup.removeAttribute("transform");
+			}
+
+			function renderShake(p) {
+				setClipped(true);
+				splatsWrap.setAttribute("opacity", "0");
+				renderRedLune(Math.PI);
+				globeShade.setAttribute("opacity", "0");
+				renderBrackets(1, state.keepRingOnError ? 1 : 0, 0, "#cbcfd6");
+
+				const osc = -Math.sin(p * Math.PI * 4) * Math.exp(-3.2 * p) * (1 - smoothstep(0.82, 1.0, p));
+				const shift = state.shakeAmp * osc;
+				globeShakeGroup.setAttribute("transform", `translate(${shift.toFixed(2)} 0)`);
+
+				const cxTx = state.shakeAmp * 0.45 * osc;
+				const cxSx = Math.cos(0.22 * osc);
+				errorCrossGroup.setAttribute(
+					"transform",
+					`translate(${(500 + cxTx).toFixed(2)} 500) scale(${cxSx.toFixed(4)} 1) translate(-500 -500)`,
+				);
+				errorCrossGroup.setAttribute("opacity", "1");
+			}
+
+			function renderErroredRest() {
+				setClipped(true);
+				splatsWrap.setAttribute("opacity", "0");
+				renderRedLune(Math.PI);
+				globeShade.setAttribute("opacity", "0");
+				globeShakeGroup.removeAttribute("transform");
+				errorCrossGroup.removeAttribute("transform");
+				errorCrossGroup.setAttribute("opacity", "1");
+				renderBrackets(1, state.keepRingOnError ? 1 : 0, 0, "#cbcfd6");
+			}
+
+			function startPlayback() {
+				stopLoop();
+				clearSimTimers();
+				if (failResolve) {
+					failResolve();
+					failResolve = null;
+				}
+
+				const now = performance.now();
+				startTime = now;
+				phaseStart = now;
+				setClipped(false);
+				setScaleCenter(splatsWrap, 1);
+				splatsWrap.setAttribute("opacity", "1");
+				hideErrorLayers();
+
+				if (entryMode === "short") {
+					phase = "pre-short";
+				} else if (entryMode === "long") {
+					phase = "loading";
+					targetCycle = ICON.minCycles;
+					settleEndMs = 0;
+				} else {
+					phase = "holding";
+					renderSplats(restingPose());
+					renderBrackets(0, 1, 0, "#cbcfd6");
+				}
+
+				const tick = (tNow) => {
+					const elapsed = Math.max(0, tNow - startTime);
+					const errTotal = state.errorHoldMs + state.ringMorphMs + state.spinMs + state.shakeMs;
+
+					if (phase === "pre-short") {
+						const total = ICON.preBlurMs + ICON.bracketDuration;
+						const t = clamp(elapsed, 0, total);
+						const pre = ICON.preBlurMs;
+						const bDur = ICON.bracketDuration;
+
+						if (t > pre) {
+							const bu = clamp((t - pre) / bDur, 0, 1);
+							renderBrackets(0, smoothstep(0, 0.14, bu), bracketElasticOffset(bu), computeFlashStroke(bu));
+						} else {
+							renderBrackets(0, 0, ICON.initSpread, "#cbcfd6");
+						}
+
+						const focusEnd = pre + bDur * 0.46;
+						const holdEnd = pre * 0.72;
+						let blur = 0;
+						if (t <= holdEnd) {
+							blur = ICON.initBlur * (1 - 0.08 * (t / holdEnd));
+						} else if (t < focusEnd) {
+							const k = (t - holdEnd) / Math.max(1, focusEnd - holdEnd);
+							blur = ICON.initBlur * 0.92 * Math.pow(1 - easeInOutCubic(k), 1.45);
+						}
+						if (blur <= 0.05) blur = 0;
+						const pullEnd = pre + bDur * 0.4;
+						const settleEnd = pre + bDur * 0.85;
+						const un = 1 - (ICON.breathScale - 1) * 0.18;
+						const sc = t <= pullEnd
+							? ICON.breathScale + (un - ICON.breathScale) * easeInOutCubic(t / pullEnd)
+							: t <= settleEnd
+								? un + (1 - un) * easeOutCubic((t - pullEnd) / (settleEnd - pullEnd))
+								: 1;
+						const off = ICON.drift * (1 - easeInOutCubic(clamp(t / focusEnd, 0, 1)));
+						renderSplats({
+							blur,
+							scale: sc,
+							opacity: 0.78 + 0.22 * smoothstep(0, pre + bDur * 0.3, t),
+							bigX: ICON.big.cx + off,
+							bigY: ICON.big.cy - off,
+							smallX: ICON.small.cx - off,
+							smallY: ICON.small.cy + off,
+						});
+
+						updateTelemetry(elapsed, (t / (total + errTotal)) * 100);
+						if (elapsed >= total) {
+							renderSplats(restingPose());
+							renderBrackets(0, 1, 0, "#cbcfd6");
+							enterPhase("holding", tNow);
+						}
+					} else if (phase === "loading" || phase === "settling") {
+						if (phase === "settling" && elapsed >= settleEndMs) {
+							renderSplats(crestPose());
+							enterPhase("locking", tNow);
+						} else {
+							renderSplats(evalHuntPose(elapsed));
+							renderBrackets(0, 0, ICON.initSpread, "#cbcfd6");
+							const pWave = phase === "loading" ? 18 + 20 * ((elapsed % ICON.huntPeriodMs) / ICON.huntPeriodMs) : 45;
+							updateTelemetry(elapsed, pWave);
+						}
+					} else if (phase === "locking") {
+						const lockEl = Math.max(0, tNow - phaseStart);
+						const fp = ICON.huntPeriodMs * 0.5;
+						const bs = Math.max(0, fp - ICON.bracketDuration * 0.46);
+						const lt = Math.max(fp, bs + ICON.bracketDuration);
+
+						const cr = crestPose();
+						const c = 0.5 * (1 + Math.cos(Math.PI * clamp(lockEl / fp, 0, 1)));
+						renderSplats({
+							blur: cr.blur * c <= 0.05 ? 0 : cr.blur * c,
+							scale: 1 + (cr.scale - 1) * c,
+							opacity: 1 - (1 - cr.opacity) * c,
+							bigX: ICON.big.cx + (cr.bigX - ICON.big.cx) * c,
+							bigY: ICON.big.cy + (cr.bigY - ICON.big.cy) * c,
+							smallX: ICON.small.cx + (cr.smallX - ICON.small.cx) * c,
+							smallY: ICON.small.cy + (cr.smallY - ICON.small.cy) * c,
+						});
+						if (lockEl > bs) {
+							const bu = clamp((lockEl - bs) / ICON.bracketDuration, 0, 1);
+							renderBrackets(0, smoothstep(0, 0.14, bu), bracketElasticOffset(bu), computeFlashStroke(bu));
+						} else {
+							renderBrackets(0, 0, ICON.initSpread, "#cbcfd6");
+						}
+
+						updateTelemetry(elapsed, 46 + 14 * clamp(lockEl / lt, 0, 1));
+						if (lockEl >= lt) {
+							renderSplats(restingPose());
+							renderBrackets(0, 1, 0, "#cbcfd6");
+							enterPhase("holding", tNow);
+						}
+					} else if (phase === "holding") {
+						const hEl = Math.max(0, tNow - phaseStart);
+						renderSplats(restingPose());
+						renderBrackets(0, 1, 0, "#cbcfd6");
+						setScaleCenter(splatsWrap, 1);
+						setClipped(false);
+						hideErrorLayers();
+						updateTelemetry(elapsed, entryMode === "error-only" ? (hEl / errTotal) * 100 : 60);
+						if (hEl >= state.errorHoldMs) {
+							enterPhase("ring-morph", tNow);
+						}
+					} else if (phase === "ring-morph") {
+						const rEl = Math.max(0, tNow - phaseStart);
+						const p = clamp(rEl / Math.max(1, state.ringMorphMs), 0, 1);
+						const m = easeInOutCubic(p);
+						setClipped(false);
+						hideErrorLayers();
+						renderBrackets(m, 1, 0, "#cbcfd6");
+						setScaleCenter(splatsWrap, 1 - 0.28 * m);
+						splatsWrap.setAttribute("opacity", "1");
+						renderSplats(restingPose());
+
+						const base = entryMode === "error-only" ? (state.errorHoldMs / errTotal) * 100 : 60;
+						const span = entryMode === "error-only" ? (state.ringMorphMs / errTotal) * 100 : 12;
+						updateTelemetry(elapsed, base + span * p);
+						if (p >= 1) {
+							enterPhase("spinning", tNow);
+						}
+					} else if (phase === "spinning") {
+						const sEl = Math.max(0, tNow - phaseStart);
+						const g = clamp(sEl / Math.max(1, state.spinMs), 0, 1);
+						renderGlobeSpin(g);
+
+						const base = entryMode === "error-only" ? ((state.errorHoldMs + state.ringMorphMs) / errTotal) * 100 : 72;
+						const span = entryMode === "error-only" ? (state.spinMs / errTotal) * 100 : 16;
+						updateTelemetry(elapsed, base + span * g);
+						if (g >= 1) {
+							enterPhase("shaking", tNow);
+						}
+					} else if (phase === "shaking") {
+						const kEl = Math.max(0, tNow - phaseStart);
+						const p = clamp(kEl / Math.max(1, state.shakeMs), 0, 1);
+						renderShake(p);
+
+						const base = entryMode === "error-only" ? ((state.errorHoldMs + state.ringMorphMs + state.spinMs) / errTotal) * 100 : 88;
+						const span = entryMode === "error-only" ? (state.shakeMs / errTotal) * 100 : 12;
+						updateTelemetry(elapsed, base + span * p);
+						if (p >= 1) {
+							phase = "errored";
+							renderErroredRest();
+							updateTelemetry(elapsed, 100);
+							rafId = 0;
+							if (failResolve) {
+								const fn = failResolve;
+								failResolve = null;
+								fn();
+							}
+							return;
+						}
+					} else {
+						rafId = 0;
+						return;
+					}
+
+					rafId = requestAnimationFrame(tick);
+				};
+
+				rafId = requestAnimationFrame(tick);
+			}
+
+			function triggerFail() {
+				clearSimTimers();
+				if (phase === "errored") return Promise.resolve();
+				if (phase === "loading") {
+					const now = performance.now();
+					const elapsed = Math.max(0, now - startTime);
+					const ci = Math.floor(elapsed / ICON.huntPeriodMs);
+					const f = (elapsed % ICON.huntPeriodMs) / ICON.huntPeriodMs;
+					if (f < 0.04 && ci >= ICON.minCycles) {
+						enterPhase("locking", now);
+					} else {
+						targetCycle = Math.max(ICON.minCycles, ci + 1);
+						settleEndMs = targetCycle * ICON.huntPeriodMs;
+						enterPhase("settling", now);
+					}
+				}
+				return new Promise((resolve) => {
+					const prev = failResolve;
+					failResolve = () => {
+						if (prev) prev();
+						resolve();
+					};
+				});
+			}
+
+			function simulate3sRequest() {
+				entryMode = "long";
+				syncEntryButtons();
+				startPlayback();
+				let remain = 3;
+				sim3sBtn.disabled = true;
+				sim3sBtn.textContent = `⏳ 请求中… ${remain}s`;
+				simCountdownId = setInterval(() => {
+					remain -= 1;
+					if (remain > 0) sim3sBtn.textContent = `⏳ 请求中… ${remain}s`;
+				}, 1000);
+				simTimer = setTimeout(() => {
+					triggerFail();
+				}, 3000);
+			}
+
+			window.splatSafeErrorLoader = {
+				start: startPlayback,
+				fail: triggerFail,
+				reset: startPlayback,
+			};
+
+			// Controls
+			const ERROR_SPECS = [
+				{ key: "errorHoldMs", label: "合焦停顿 ms", min: 0, max: 600, step: 20 },
+				{ key: "ringMorphMs", label: "围圆时长 ms", min: 220, max: 800, step: 10 },
+				{ key: "spinMs", label: "转动时长 ms", min: 320, max: 1000, step: 10 },
+				{ key: "shakeMs", label: "震动时长 ms", min: 240, max: 800, step: 10 },
+				{ key: "shakeAmp", label: "震动幅度 px", min: 0, max: 32, step: 1 },
+			];
+
+			const controlMap = new Map();
+
+			function buildControls() {
+				const container = $("errorControls");
+				const frag = document.createDocumentFragment();
+				for (const spec of ERROR_SPECS) {
+					const row = document.createElement("div");
+					row.className = "ctrl-row";
+
+					const label = document.createElement("label");
+					label.className = "ctrl-label";
+					label.textContent = spec.label;
+					const numId = `inp-${spec.key}`;
+					label.setAttribute("for", numId);
+
+					const range = document.createElement("input");
+					range.type = "range";
+					range.min = String(spec.min);
+					range.max = String(spec.max);
+					range.step = String(spec.step);
+					range.setAttribute("aria-label", spec.label);
+
+					const num = document.createElement("input");
+					num.type = "number";
+					num.id = numId;
+					num.className = "num-input";
+					num.min = String(spec.min);
+					num.max = String(spec.max);
+					num.step = String(spec.step);
+
+					const applyVal = (raw, replay) => {
+						const parsed = parseFloat(raw);
+						if (Number.isNaN(parsed)) return;
+						state[spec.key] = clamp(parsed, spec.min, spec.max);
+						syncControls();
+						if (replay && entryMode !== "long") startPlayback();
+					};
+
+					range.addEventListener("input", () => applyVal(range.value, false));
+					range.addEventListener("change", () => applyVal(range.value, true));
+					num.addEventListener("input", () => applyVal(num.value, false));
+					num.addEventListener("change", () => applyVal(num.value, true));
+
+					row.append(label, range, num);
+					frag.appendChild(row);
+					controlMap.set(spec.key, { range, num });
+				}
+				container.appendChild(frag);
+			}
+
+			function syncControls() {
+				for (const [key, { range, num }] of controlMap.entries()) {
+					const val = state[key];
+					if (document.activeElement !== range) range.value = String(val);
+					if (document.activeElement !== num) num.value = String(val);
+				}
+				$("errorColorPicker").value = state.errorColor;
+				if (document.activeElement !== $("errorColorHex")) {
+					$("errorColorHex").value = state.errorColor;
+				}
+				$("toggleKeepRing").checked = state.keepRingOnError;
+				$("toggleShading").checked = state.globeShading;
+				$("toggleFlash").checked = state.afFlash;
+				$("toggleCaption").checked = state.showCaption;
+				afCaption.classList.toggle("hidden", !state.showCaption);
+				redLunePath.setAttribute("fill", state.errorColor);
+				if (phase === "errored") renderErroredRest();
+			}
+
+			function syncEntryButtons() {
+				document.querySelectorAll(".seg-btn[data-entry]").forEach((b) => {
+					b.setAttribute("aria-pressed", String(b.dataset.entry === entryMode));
+				});
+				const isLong = entryMode === "long";
+				failBtn.classList.toggle("hidden", !isLong);
+				sim3sBtn.classList.toggle("hidden", !isLong);
+				kbdHint.innerHTML = isLong
+					? '长时模式：按 <kbd>Enter</kbd> 或点击「模拟后端返回错误」，完成回拉与合焦框后围成圆形并转入红色错误震动两下；按 <kbd>Space</kbd> 重新等待'
+					: '点击画布或按 <kbd>Space</kbd> 随时重播完整流程；顶部可切换「短时 → 报错 / 长时 → 报错 / 仅成圆报错」';
+			}
+
+			function bindEvents() {
+				$("replayBtn").addEventListener("click", () => startPlayback());
+				failBtn.addEventListener("click", () => triggerFail());
+				sim3sBtn.addEventListener("click", () => simulate3sRequest());
+
+				previewCard.addEventListener("click", () => {
+					if (entryMode === "long" && phase === "loading") triggerFail();
+					else startPlayback();
+				});
+				previewCard.addEventListener("keydown", (e) => {
+					if (e.key === "Enter" || e.key === " ") {
+						e.preventDefault();
+						if (entryMode === "long" && phase === "loading") triggerFail();
+						else startPlayback();
+					}
+				});
+
+				window.addEventListener("keydown", (e) => {
+					const tag = document.activeElement?.tagName;
+					if (tag === "INPUT" || tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA") return;
+					if (e.code === "Space") {
+						e.preventDefault();
+						startPlayback();
+					} else if (e.key === "Enter" && entryMode === "long") {
+						e.preventDefault();
+						triggerFail();
+					}
+				});
+
+				document.querySelectorAll(".seg-btn[data-entry]").forEach((btn) => {
+					btn.addEventListener("click", () => {
+						entryMode = btn.dataset.entry;
+						syncEntryButtons();
+						startPlayback();
+					});
+				});
+
+				document.querySelectorAll(".seg-btn[data-size]").forEach((btn) => {
+					btn.addEventListener("click", () => {
+						const sz = btn.dataset.size;
+						previewCard.classList.remove("size-lg", "size-md", "size-sm");
+						previewCard.classList.add(`size-${sz}`);
+						document.querySelectorAll(".seg-btn[data-size]").forEach((b) => {
+							b.setAttribute("aria-pressed", String(b === btn));
+						});
+					});
+				});
+
+				$("errorColorPicker").addEventListener("input", (e) => {
+					state.errorColor = e.target.value.toLowerCase();
+					syncControls();
+				});
+				$("errorColorHex").addEventListener("input", (e) => {
+					const h = normalizeHex(e.target.value);
+					if (h) {
+						state.errorColor = h;
+						syncControls();
+					}
+				});
+				$("errorColorHex").addEventListener("blur", () => syncControls());
+
+				$("toggleKeepRing").addEventListener("change", (e) => {
+					state.keepRingOnError = e.target.checked;
+					if (phase === "errored") renderErroredRest();
+					else if (entryMode !== "long") startPlayback();
+				});
+
+				$("toggleShading").addEventListener("change", (e) => {
+					state.globeShading = e.target.checked;
+					if (entryMode !== "long") startPlayback();
+				});
+
+				$("toggleFlash").addEventListener("change", (e) => {
+					state.afFlash = e.target.checked;
+					if (entryMode !== "long") startPlayback();
+				});
+
+				$("toggleCaption").addEventListener("change", (e) => {
+					state.showCaption = e.target.checked;
+					syncControls();
+				});
+
+				$("resetBtn").addEventListener("click", () => {
+					Object.assign(state, DEFAULTS);
+					syncControls();
+					startPlayback();
+					showToast("已恢复默认错误转入参数");
+				});
+
+				$("copyCodeBtn").addEventListener("click", () => copyText(buildExportHtml(), "已复制当前模式独立 HTML 代码"));
+				$("downloadHtmlBtn").addEventListener("click", () => {
+					const blob = new Blob([buildExportHtml()], { type: "text/html;charset=utf-8" });
+					const url = URL.createObjectURL(blob);
+					const a = document.createElement("a");
+					a.href = url;
+					a.download = `splatsafe-loader-error-${entryMode}.html`;
+					document.body.appendChild(a);
+					a.click();
+					a.remove();
+					setTimeout(() => URL.revokeObjectURL(url), 1000);
+					showToast(`已下载 splatsafe-loader-error-${entryMode}.html`);
+				});
+			}
+
+			async function copyText(text, msg) {
+				try {
+					await navigator.clipboard.writeText(text);
+					showToast(msg);
+				} catch {
+					const ta = document.createElement("textarea");
+					ta.value = text;
+					ta.style.position = "fixed";
+					ta.style.opacity = "0";
+					document.body.appendChild(ta);
+					ta.select();
+					document.execCommand("copy");
+					ta.remove();
+					showToast(msg);
+				}
+			}
+
+			function buildExportHtml() {
+				const cfg = { entryMode, ...state, ...ICON };
+				const captionHtml = state.showCaption
+					? `\n    <div class="ss-af-cap" id="ssAfCap"><i></i><span>${entryMode === "long" ? "AF · HUNTING" : "AF · FOCUSING"}</span></div>`
+					: "";
+				const demoBtnHtml = entryMode === "long"
+					? `\n    <button class="ss-demo-btn" id="ssDemoBtn" type="button">模拟后端返回错误</button>`
+					: "";
+				return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SplatSafe Error Loader</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #0b0c11; display: grid; place-items: center; color: #eceef4; font: 12px/1.4 system-ui, sans-serif; }
+    .ss-loader { display: flex; flex-direction: column; align-items: center; gap: 16px; cursor: pointer; }
+    .ss-loader svg { width: min(260px, 60vw); height: auto; display: block; }
+    .ss-af-cap { display: inline-flex; align-items: center; gap: 7px; font: 11px/1 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .16em; color: #8b90a0; }
+    .ss-af-cap i { width: 6px; height: 6px; border-radius: 50%; background: #ff6a2b; transition: background .18s ease, box-shadow .18s ease; }
+    .ss-af-cap.amber { color: #ffe2b3; }
+    .ss-af-cap.amber i { background: #feab3e; box-shadow: 0 0 8px rgba(254,171,62,.6); }
+    .ss-af-cap.err { color: #ffcdd2; }
+    .ss-af-cap.err i { background: ${state.errorColor}; box-shadow: 0 0 10px rgba(229,57,53,.8); }
+    .ss-demo-btn { padding: 7px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: #141722; color: #eceef4; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="ss-loader" id="ssLoader">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" aria-label="SplatSafe error">
+      <defs>
+        <clipPath id="ss-big-clip"><ellipse id="ssClipBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" /></clipPath>
+        <clipPath id="ss-globe-clip"><circle cx="500" cy="500" r="200" /></clipPath>
+        <filter id="ss-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur id="ssBlurNode" stdDeviation="0" /></filter>
+        <linearGradient id="ss-shade-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#000" stop-opacity="0.5" /><stop offset="30%" stop-color="#000" stop-opacity="0" />
+          <stop offset="70%" stop-color="#000" stop-opacity="0" /><stop offset="100%" stop-color="#000" stop-opacity="0.5" />
+        </linearGradient>
+      </defs>
+      <rect width="1000" height="1000" fill="#0b0c11" />
+      <g id="ssShake">
+        <g id="ssGlobe">
+          <g id="ssSplatsWrap">
+            <g id="ssSplats" style="isolation:isolate">
+              <ellipse id="ssBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+              <ellipse id="ssSmall" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+              <g clip-path="url(#ss-big-clip)"><ellipse id="ssOverlap" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" /></g>
+            </g>
+          </g>
+          <path id="ssLune" fill="${state.errorColor}" opacity="0" d="" />
+          <g id="ssCross" opacity="0">
+            <path d="M 432 432 L 568 568" fill="none" stroke="#fefefe" stroke-width="33" stroke-linecap="round" />
+            <path d="M 568 432 L 432 568" fill="none" stroke="#fefefe" stroke-width="33" stroke-linecap="round" />
+          </g>
+          <circle id="ssShade" cx="500" cy="500" r="200" fill="url(#ss-shade-grad)" opacity="0" />
+        </g>
+        <g id="ssBrackets" fill="none" stroke="#cbcfd6" stroke-width="5.5" stroke-linecap="butt" stroke-linejoin="miter">
+          <g id="ssTL"><path id="ssPTL" d="" /></g><g id="ssTR"><path id="ssPTR" d="" /></g>
+          <g id="ssBR"><path id="ssPBR" d="" /></g><g id="ssBL"><path id="ssPBL" d="" /></g>
+        </g>
+      </g>
+    </svg>${captionHtml}${demoBtnHtml}
+  </div>
+  <script>
+    (() => {
+      const C = ${JSON.stringify(cfg)};
+      const BX = 522.3, BY = 479.7, SX = 427.8, SY = 574.5, R = 200;
+      const H = R * (4 / 3) * Math.tan(Math.PI / 16), SQ = R * Math.SQRT1_2, HS = H * Math.SQRT1_2;
+      const rot90 = ([x, y]) => [1000 - y, x];
+      const mkSet = (tl) => { const tr = tl.map(rot90), br = tr.map(rot90), bl = br.map(rot90); return { tl, tr, br, bl }; };
+      const BS = mkSet([[200.75,324.5],[200.75,283.25],[200.75,242],[200.75,200.75],[242,200.75],[283.25,200.75],[324.5,200.75]]);
+      const BE = mkSet([[300,500],[300,500-H],[500-SQ-HS,500-SQ+HS],[500-SQ,500-SQ],[500-SQ+HS,500-SQ-HS],[500-H,300],[500,300]]);
+      const mp = (a, b, m) => { const p = a.map((q, i) => [q[0] + (b[i][0] - q[0]) * m, q[1] + (b[i][1] - q[1]) * m]); const f = (n) => n.toFixed(2); return "M "+f(p[0][0])+" "+f(p[0][1])+" C "+f(p[1][0])+" "+f(p[1][1])+" "+f(p[2][0])+" "+f(p[2][1])+" "+f(p[3][0])+" "+f(p[3][1])+" C "+f(p[4][0])+" "+f(p[4][1])+" "+f(p[5][0])+" "+f(p[5][1])+" "+f(p[6][0])+" "+f(p[6][1]); };
+      const $ = (id) => document.getElementById(id);
+      const shk = $("ssShake"), glb = $("ssGlobe"), sWrap = $("ssSplatsWrap"), splats = $("ssSplats"), bn = $("ssBlurNode");
+      const big = $("ssBig"), cb = $("ssClipBig"), sm = $("ssSmall"), ov = $("ssOverlap"), lune = $("ssLune"), crs = $("ssCross"), shd = $("ssShade");
+      const brk = $("ssBrackets"), tl = $("ssTL"), tr = $("ssTR"), br = $("ssBR"), bl = $("ssBL");
+      const ptl = $("ssPTL"), ptr = $("ssPTR"), pbr = $("ssPBR"), pbl = $("ssPBL");
+      const cap = $("ssAfCap"), capT = cap ? cap.querySelector("span") : null;
+      const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+      const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+      const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+      const bezY = (x, x1, y1, x2, y2) => { if (x <= 0) return 0; if (x >= 1) return 1; let t = x; for (let i = 0; i < 6; i++) { const sx = 3*(1-t)*(1-t)*t*x1+3*(1-t)*t*t*x2+t*t*t, dx = 3*(1-t)*(1-t)*x1+6*(1-t)*t*(x2-x1)+3*t*t*(1-x2); if (Math.abs(sx-x)<1e-4||Math.abs(dx)<1e-5) break; t = clamp(t-(sx-x)/dx,0,1); } return clamp(3*(1-t)*(1-t)*t*y1+3*(1-t)*t*t*y2+t*t*t,0,1); };
+      const setSc = (el, s) => Math.abs(s - 1) < .0005 ? el.removeAttribute("transform") : el.setAttribute("transform", "translate(500 500) scale(" + s.toFixed(4) + ") translate(-500 -500)");
+      const setE = (el, cx, cy, rx, ry) => { el.setAttribute("cx", cx.toFixed(2)); el.setAttribute("cy", cy.toFixed(2)); el.setAttribute("rx", rx); el.setAttribute("ry", ry); el.setAttribute("transform", "rotate(45 " + cx.toFixed(2) + " " + cy.toFixed(2) + ")"); };
+      const clip = (on) => on ? glb.setAttribute("clip-path", "url(#ss-globe-clip)") : glb.removeAttribute("clip-path");
+      const rBrk = (m, op, d, col) => { ptl.setAttribute("d", mp(BS.tl, BE.tl, m)); ptr.setAttribute("d", mp(BS.tr, BE.tr, m)); pbr.setAttribute("d", mp(BS.br, BE.br, m)); pbl.setAttribute("d", mp(BS.bl, BE.bl, m)); brk.setAttribute("stroke-linecap", m > .1 ? "round" : "butt"); brk.setAttribute("opacity", op.toFixed(3)); brk.setAttribute("stroke", col); tl.setAttribute("transform", "translate("+(-d).toFixed(2)+" "+(-d).toFixed(2)+")"); tr.setAttribute("transform", "translate("+d.toFixed(2)+" "+(-d).toFixed(2)+")"); br.setAttribute("transform", "translate("+d.toFixed(2)+" "+d.toFixed(2)+")"); bl.setAttribute("transform", "translate("+(-d).toFixed(2)+" "+d.toFixed(2)+")"); };
+      const rSplats = (p) => { if (p.blur <= .05) splats.removeAttribute("filter"); else { bn.setAttribute("stdDeviation", p.blur.toFixed(2)); splats.setAttribute("filter", "url(#ss-blur)"); } splats.setAttribute("opacity", p.opacity.toFixed(3)); setSc(splats, p.scale); setE(big, p.bigX, p.bigY, 213, 136); setE(cb, p.bigX, p.bigY, 213, 136); setE(sm, p.smallX, p.smallY, 129.5, 83); setE(ov, p.smallX, p.smallY, 129.5, 83); };
+      const rLune = (a) => { if (a <= .002) { lune.setAttribute("opacity", "0"); return; } lune.setAttribute("opacity", "1"); if (a >= Math.PI - .002) { lune.setAttribute("d", "M 500 300 A 200 200 0 1 1 500 700 A 200 200 0 1 1 500 300 Z"); return; } const c = Math.cos(clamp(a, 0, Math.PI)), rx = R * Math.abs(c); lune.setAttribute("d", "M 500 300 A 200 200 0 0 1 500 700 " + (rx < .3 ? "L 500 300 Z" : "A "+rx.toFixed(2)+" 200 0 0 "+(c >= 0 ? 0 : 1)+" 500 300 Z")); };
+      const rest = () => ({ blur: 0, scale: 1, opacity: 1, bigX: BX, bigY: BY, smallX: SX, smallY: SY });
+      const crest = () => ({ blur: C.initBlur, scale: C.breathScale, opacity: .78, bigX: BX + C.drift, bigY: BY - C.drift, smallX: SX - C.drift, smallY: SY + C.drift });
+      const brkD = (bu) => bu <= .36 ? C.initSpread + (-C.contractDepth - C.initSpread) * easeOut(bu / .36) : -C.contractDepth * Math.exp(-(6.9 - C.bounce * 5) * ((bu - .36) / .64)) * Math.cos(Math.PI * 2.2 * ((bu - .36) / .64)) * (1 - smooth(.86, 1, (bu - .36) / .64));
+      const flash = (bu) => { if (!C.afFlash || bu < .34 || bu > .56) return "#cbcfd6"; const m = Math.sin(Math.PI * (bu - .34) / .22) * .65; return "rgb("+Math.round(203+52*m)+","+Math.round(207+48*m)+","+Math.round(214+41*m)+")"; };
+      const rSpin = (g) => { clip(true); const a = bezY(g, .36, .04, .28, 1) * Math.PI; if (a < Math.PI / 2) { const tx = -R * Math.sin(a), sx = Math.cos(a), sy = .94 + .06 * sx; sWrap.setAttribute("transform", "translate("+(500+tx).toFixed(2)+" 500) scale("+(sx*.72).toFixed(4)+" "+(sy*.72).toFixed(4)+") translate(-500 -500)"); sWrap.setAttribute("opacity", smooth(Math.PI/2, Math.PI*.32, a).toFixed(3)); rSplats(rest()); } else sWrap.setAttribute("opacity", "0"); rLune(a); if (a > Math.PI / 2) { const ph = Math.PI - a, tx = R * Math.sin(ph), sx = Math.cos(ph), sy = .94 + .06 * sx; crs.setAttribute("transform", "translate("+(500+tx).toFixed(2)+" 500) scale("+sx.toFixed(4)+" "+sy.toFixed(4)+") translate(-500 -500)"); crs.setAttribute("opacity", smooth(Math.PI/2, Math.PI*.62, a).toFixed(3)); } else crs.setAttribute("opacity", "0"); shd.setAttribute("opacity", C.globeShading ? (.35*Math.sin(Math.PI*g)).toFixed(3) : "0"); rBrk(1, C.keepRingOnError ? 1 : 1 - smooth(.65, 1, g), 0, "#cbcfd6"); shk.removeAttribute("transform"); };
+      const rShake = (p) => { clip(true); sWrap.setAttribute("opacity", "0"); rLune(Math.PI); shd.setAttribute("opacity", "0"); rBrk(1, C.keepRingOnError ? 1 : 0, 0, "#cbcfd6"); const osc = -Math.sin(p*Math.PI*4)*Math.exp(-3.2*p)*(1-smooth(.82,1,p)); shk.setAttribute("transform", "translate("+(C.shakeAmp*osc).toFixed(2)+" 0)"); crs.setAttribute("transform", "translate("+(500+C.shakeAmp*.45*osc).toFixed(2)+" 500) scale("+Math.cos(.22*osc).toFixed(4)+" 1) translate(-500 -500)"); crs.setAttribute("opacity", "1"); };
+      const rErr = () => { clip(true); sWrap.setAttribute("opacity", "0"); rLune(Math.PI); shd.setAttribute("opacity", "0"); shk.removeAttribute("transform"); crs.removeAttribute("transform"); crs.setAttribute("opacity", "1"); rBrk(1, C.keepRingOnError ? 1 : 0, 0, "#cbcfd6"); };
+      const setCap = (m) => { if (!cap || !capT) return; cap.classList.toggle("amber", m==="settling"||m==="locking"||m==="holding"||m==="ring-morph"); cap.classList.toggle("err", m==="spinning"||m==="shaking"||m==="errored"); capT.textContent = (m==="spinning"||m==="shaking"||m==="errored") ? "ERROR" : m==="ring-morph" ? "TRANSITION" : m==="holding" ? "AF · LOCKED" : m==="locking" ? "AF · LOCKING" : m==="settling" ? "AF · RETURNING" : m==="loading" ? "AF · HUNTING" : "AF · FOCUSING"; };
+      let phase = "", raf = 0, t0 = 0, p0 = 0, settleEnd = 0, resolver = null;
+      const enter = (m, now) => { phase = m; p0 = now; setCap(m); };
+      function start() {
+        cancelAnimationFrame(raf); if (resolver) { resolver(); resolver = null; }
+        t0 = p0 = performance.now(); clip(false); setSc(sWrap, 1); sWrap.setAttribute("opacity", "1"); rLune(0); crs.setAttribute("opacity", "0"); shd.setAttribute("opacity", "0"); shk.removeAttribute("transform");
+        if (C.entryMode === "short") enter("pre-short", t0);
+        else if (C.entryMode === "long") { settleEnd = 0; enter("loading", t0); }
+        else { rSplats(rest()); rBrk(0, 1, 0, "#cbcfd6"); enter("holding", t0); }
+        const loop = (now) => {
+          const el = Math.max(0, now - t0);
+          if (phase === "pre-short") {
+            const total = C.preBlurMs + C.bracketDuration, t = clamp(el, 0, total), pre = C.preBlurMs, bd = C.bracketDuration;
+            if (t > pre) { const bu = clamp((t - pre) / bd, 0, 1); rBrk(0, smooth(0, .14, bu), brkD(bu), flash(bu)); } else rBrk(0, 0, C.initSpread, "#cbcfd6");
+            const fEnd = pre + bd * .46, hEnd = pre * .72;
+            let blur = t <= hEnd ? C.initBlur * (1 - .08 * (t / hEnd)) : t < fEnd ? C.initBlur * .92 * Math.pow(1 - easeInOut((t - hEnd) / (fEnd - hEnd)), 1.45) : 0; if (blur <= .05) blur = 0;
+            const pEnd = pre + bd * .4, sEnd = pre + bd * .85, un = 1 - (C.breathScale - 1) * .18;
+            const sc = t <= pEnd ? C.breathScale + (un - C.breathScale) * easeInOut(t / pEnd) : t <= sEnd ? un + (1 - un) * easeOut((t - pEnd) / (sEnd - pEnd)) : 1;
+            const off = C.drift * (1 - easeInOut(clamp(t / fEnd, 0, 1)));
+            rSplats({ blur, scale: sc, opacity: .78 + .22 * smooth(0, pre + bd * .3, t), bigX: BX + off, bigY: BY - off, smallX: SX - off, smallY: SY + off });
+            if (el >= total) { rSplats(rest()); rBrk(0, 1, 0, "#cbcfd6"); enter("holding", now); }
+          } else if (phase === "loading" || phase === "settling") {
+            if (phase === "settling" && el >= settleEnd) { rSplats(crest()); enter("locking", now); }
+            else { const ci = Math.floor(el / C.huntPeriodMs), f = (el % C.huntPeriodMs) / C.huntPeriodMs, fw = f + .06 * Math.sin(2*Math.PI*f), dp = .84 + .16 * Math.sin(ci*2.1+.6), s = clamp(1 - Math.pow(.5*(1-Math.cos(2*Math.PI*fw)), 1.15)*dp, 0, 1), off = C.drift*(.25+.75*s), sw = C.drift*.22*Math.sin(2*Math.PI*f)*(1-s); rSplats({ blur: C.minBlur+(C.initBlur-C.minBlur)*s, scale: 1+(C.breathScale-1)*s, opacity: .96-.18*s, bigX: BX+off+sw, bigY: BY-off+sw*.5, smallX: SX-off-sw*.6, smallY: SY+off-sw*.4 }); rBrk(0, 0, C.initSpread, "#cbcfd6"); }
+          } else if (phase === "locking") {
+            const le = Math.max(0, now - p0), fp = C.huntPeriodMs * .5, bs = Math.max(0, fp - C.bracketDuration * .46), lt = Math.max(fp, bs + C.bracketDuration), cr = crest(), c = .5*(1+Math.cos(Math.PI*clamp(le/fp,0,1)));
+            rSplats({ blur: cr.blur*c<=.05?0:cr.blur*c, scale: 1+(cr.scale-1)*c, opacity: 1-(1-cr.opacity)*c, bigX: BX+(cr.bigX-BX)*c, bigY: BY+(cr.bigY-BY)*c, smallX: SX+(cr.smallX-SX)*c, smallY: SY+(cr.smallY-SY)*c });
+            if (le > bs) { const bu = clamp((le - bs) / C.bracketDuration, 0, 1); rBrk(0, smooth(0,.14,bu), brkD(bu), flash(bu)); } else rBrk(0, 0, C.initSpread, "#cbcfd6");
+            if (le >= lt) { rSplats(rest()); rBrk(0, 1, 0, "#cbcfd6"); enter("holding", now); }
+          } else if (phase === "holding") {
+            if (now - p0 >= C.errorHoldMs) enter("ring-morph", now);
+          } else if (phase === "ring-morph") {
+            const p = clamp((now - p0) / Math.max(1, C.ringMorphMs), 0, 1), m = easeInOut(p);
+            rBrk(m, 1, 0, "#cbcfd6"); setSc(sWrap, 1 - .28 * m); sWrap.setAttribute("opacity", "1"); rSplats(rest());
+            if (p >= 1) enter("spinning", now);
+          } else if (phase === "spinning") {
+            const g = clamp((now - p0) / Math.max(1, C.spinMs), 0, 1); rSpin(g);
+            if (g >= 1) enter("shaking", now);
+          } else if (phase === "shaking") {
+            const p = clamp((now - p0) / Math.max(1, C.shakeMs), 0, 1); rShake(p);
+            if (p >= 1) { rErr(); enter("errored", now); if (resolver) { const fn = resolver; resolver = null; fn(); } return; }
+          } else return;
+          raf = requestAnimationFrame(loop);
+        };
+        raf = requestAnimationFrame(loop);
+      }
+      function fail() {
+        if (phase === "errored") return Promise.resolve();
+        if (phase === "loading") {
+          const now = performance.now(), el = Math.max(0, now - t0), ci = Math.floor(el / C.huntPeriodMs), f = (el % C.huntPeriodMs) / C.huntPeriodMs;
+          if (f < .04 && ci >= C.minCycles) enter("locking", now); else { settleEnd = Math.max(C.minCycles, ci + 1) * C.huntPeriodMs; enter("settling", now); }
+        }
+        return new Promise((r) => { const p = resolver; resolver = () => { if (p) p(); r(); }; });
+      }
+      window.splatSafeErrorLoader = { start, fail, reset: start };
+      const btn = $("ssDemoBtn");
+      if (btn) btn.addEventListener("click", (e) => { e.stopPropagation(); if (phase === "errored") start(); else fail(); });
+      $("ssLoader").addEventListener("click", () => { if (C.entryMode === "long" && phase === "loading") fail(); else start(); });
+      start();
+    })();
+  <\/script>
+</body>
+</html>`;
+			}
+
+			// Init
+			buildControls();
+			syncControls();
+			syncEntryButtons();
+			bindEvents();
+			startPlayback();
+		})();
+	</script>
+</body>
+</html>
