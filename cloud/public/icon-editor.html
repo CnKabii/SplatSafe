@@ -1,0 +1,1948 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+	<title>SplatSafe · 图标矢量编辑器</title>
+	<style>
+		:root {
+			color-scheme: dark;
+			--ui-bg: #07080c;
+			--ui-panel: #0e1017;
+			--ui-panel-2: #141722;
+			--ui-input: #0a0c12;
+			--ui-border: rgba(255, 255, 255, 0.09);
+			--ui-border-strong: rgba(255, 255, 255, 0.18);
+			--ui-text: #eceef4;
+			--ui-muted: #8b90a0;
+			--ui-accent: #ff6a2b;
+			--ui-accent-soft: rgba(255, 106, 43, 0.16);
+			--ui-accent-2: #feab3e;
+			--ui-radius: 12px;
+			--ui-radius-sm: 8px;
+			--checker-a: #1a1d26;
+			--checker-b: #252936;
+		}
+
+		*, *::before, *::after {
+			box-sizing: border-box;
+		}
+
+		html, body {
+			margin: 0;
+			padding: 0;
+			min-block-size: 100dvh;
+			background: var(--ui-bg);
+			color: var(--ui-text);
+			font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+			-webkit-font-smoothing: antialiased;
+		}
+
+		button, input, select, textarea {
+			font: inherit;
+			color: inherit;
+		}
+
+		/* Layout */
+		.app {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) 368px;
+			min-block-size: 100dvh;
+		}
+
+		/* Left stage column */
+		.stage-col {
+			display: grid;
+			grid-template-rows: auto minmax(0, 1fr) auto;
+			min-inline-size: 0;
+			background:
+				radial-gradient(circle at 50% 42%, rgba(255, 106, 43, 0.045), transparent 52%),
+				var(--ui-bg);
+		}
+
+		.topbar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+			padding: 12px 20px;
+			border-bottom: 1px solid var(--ui-border);
+			background: rgba(14, 16, 23, 0.72);
+			backdrop-filter: blur(12px);
+		}
+
+		.brand {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+			min-inline-size: 0;
+		}
+
+		.brand-badge {
+			inline-size: 28px;
+			block-size: 28px;
+			border-radius: 7px;
+			border: 1px solid var(--ui-border-strong);
+			overflow: hidden;
+			flex-shrink: 0;
+			display: grid;
+			place-items: center;
+			background: #0b0c11;
+		}
+
+		.brand h1 {
+			margin: 0;
+			font-size: 14px;
+			font-weight: 650;
+			letter-spacing: -0.01em;
+		}
+
+		.brand-sub {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+		}
+
+		.stage-controls {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+
+		.segmented {
+			display: inline-flex;
+			padding: 2px;
+			border-radius: 9px;
+			background: var(--ui-input);
+			border: 1px solid var(--ui-border);
+		}
+
+		.seg-btn {
+			border: 0;
+			background: transparent;
+			color: var(--ui-muted);
+			padding: 5px 10px;
+			border-radius: 7px;
+			font-size: 12px;
+			cursor: pointer;
+			transition: background 140ms ease, color 140ms ease;
+			white-space: nowrap;
+		}
+
+		.seg-btn:hover {
+			color: var(--ui-text);
+		}
+
+		.seg-btn[aria-pressed="true"] {
+			background: var(--ui-panel-2);
+			color: var(--ui-text);
+			box-shadow: inset 0 0 0 1px var(--ui-border-strong);
+		}
+
+		.toggle-pill {
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+			padding: 5px 10px;
+			border-radius: 9px;
+			border: 1px solid var(--ui-border);
+			background: var(--ui-panel);
+			color: var(--ui-muted);
+			font-size: 12px;
+			cursor: pointer;
+			user-select: none;
+			transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+			white-space: nowrap;
+		}
+
+		.toggle-pill input {
+			position: absolute;
+			opacity: 0;
+			pointer-events: none;
+		}
+
+		.toggle-pill:has(input:checked) {
+			border-color: rgba(255, 106, 43, 0.55);
+			background: var(--ui-accent-soft);
+			color: #ffd3bf;
+		}
+
+		.toggle-dot {
+			inline-size: 7px;
+			block-size: 7px;
+			border-radius: 50%;
+			background: var(--ui-muted);
+			transition: background 140ms ease;
+		}
+
+		.toggle-pill:has(input:checked) .toggle-dot {
+			background: var(--ui-accent);
+		}
+
+		.btn {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 6px;
+			padding: 6px 12px;
+			border-radius: var(--ui-radius-sm);
+			border: 1px solid var(--ui-border-strong);
+			background: var(--ui-panel-2);
+			color: var(--ui-text);
+			font-size: 12px;
+			font-weight: 500;
+			cursor: pointer;
+			transition: background 140ms ease, border-color 140ms ease, transform 90ms ease;
+			white-space: nowrap;
+		}
+
+		.btn:hover {
+			background: #1c2030;
+			border-color: rgba(255, 255, 255, 0.28);
+		}
+
+		.btn:active {
+			transform: translateY(1px);
+		}
+
+		.btn-primary {
+			background: var(--ui-accent);
+			border-color: var(--ui-accent);
+			color: #0b0c11;
+			font-weight: 650;
+		}
+
+		.btn-primary:hover {
+			background: #ff7a42;
+			border-color: #ff7a42;
+		}
+
+		.btn-ghost {
+			background: transparent;
+			border-color: var(--ui-border);
+			color: var(--ui-muted);
+		}
+
+		.btn-ghost:hover {
+			color: var(--ui-text);
+			background: rgba(255, 255, 255, 0.05);
+		}
+
+		.btn:focus-visible,
+		.seg-btn:focus-visible,
+		input:focus-visible,
+		select:focus-visible,
+		textarea:focus-visible,
+		summary:focus-visible {
+			outline: 2px solid var(--ui-accent-2);
+			outline-offset: 2px;
+		}
+
+		/* Canvas Center */
+		.stage-main {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 20px;
+			padding: 28px 24px;
+			min-block-size: 0;
+		}
+
+		.canvas-frame {
+			position: relative;
+			inline-size: min(560px, 100%, 68dvh);
+			aspect-ratio: 1 / 1;
+			border-radius: 0px;
+			border: 1px solid rgba(255, 255, 255, 0.12);
+			overflow: hidden;
+			box-shadow:
+				0 28px 80px rgba(0, 0, 0, 0.65),
+				0 0 0 1px rgba(0, 0, 0, 0.5);
+			transition: border-radius 180ms ease;
+			background-color: #0b0c11;
+		}
+
+		.canvas-frame.checker {
+			background-color: var(--checker-a);
+			background-image:
+				linear-gradient(45deg, var(--checker-b) 25%, transparent 25%),
+				linear-gradient(-45deg, var(--checker-b) 25%, transparent 25%),
+				linear-gradient(45deg, transparent 75%, var(--checker-b) 75%),
+				linear-gradient(-45deg, transparent 75%, var(--checker-b) 75%);
+			background-size: 24px 24px;
+			background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+		}
+
+		.canvas-frame.app-preview {
+			border-radius: 22.37%;
+			box-shadow:
+				0 30px 90px rgba(0, 0, 0, 0.72),
+				inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+		}
+
+		#iconSvg {
+			display: block;
+			inline-size: 100%;
+			block-size: 100%;
+			touch-action: none;
+			user-select: none;
+		}
+
+		#iconSvg .draggable {
+			cursor: grab;
+		}
+
+		#iconSvg.is-dragging,
+		#iconSvg.is-dragging .draggable {
+			cursor: grabbing;
+		}
+
+		.stage-hint {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+			display: flex;
+			align-items: center;
+			gap: 12px;
+			flex-wrap: wrap;
+			justify-content: center;
+		}
+
+		.stage-hint code {
+			padding: 1px 6px;
+			border-radius: 5px;
+			background: var(--ui-panel);
+			border: 1px solid var(--ui-border);
+			color: #c8cddc;
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11px;
+		}
+
+		/* Multi-size preview strip */
+		.multisize-panel {
+			display: none;
+			align-items: flex-end;
+			justify-content: center;
+			gap: 28px;
+			flex-wrap: wrap;
+			padding: 36px 28px;
+			border-radius: 16px;
+			border: 1px solid var(--ui-border);
+			background:
+				radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.04), transparent 70%),
+				var(--ui-panel);
+			max-inline-size: 680px;
+			inline-size: 100%;
+		}
+
+		.multisize-panel.visible {
+			display: flex;
+		}
+
+		.mini-item {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 10px;
+		}
+
+		.mini-box {
+			display: grid;
+			place-items: center;
+			border: 1px solid rgba(255, 255, 255, 0.14);
+			overflow: hidden;
+			box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+		}
+
+		.mini-box.checker {
+			background-color: var(--checker-a);
+			background-image:
+				linear-gradient(45deg, var(--checker-b) 25%, transparent 25%),
+				linear-gradient(-45deg, var(--checker-b) 25%, transparent 25%),
+				linear-gradient(45deg, transparent 75%, var(--checker-b) 75%),
+				linear-gradient(-45deg, transparent 75%, var(--checker-b) 75%);
+			background-size: 12px 12px;
+			background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+		}
+
+		.mini-label {
+			font-size: 11px;
+			color: var(--ui-muted);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+		}
+
+		/* Bottom Export Bar */
+		.export-bar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+			padding: 12px 20px;
+			border-top: 1px solid var(--ui-border);
+			background: rgba(14, 16, 23, 0.8);
+			backdrop-filter: blur(12px);
+		}
+
+		.export-group {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+
+		.select-sm {
+			padding: 5px 8px;
+			border-radius: var(--ui-radius-sm);
+			border: 1px solid var(--ui-border-strong);
+			background: var(--ui-input);
+			color: var(--ui-text);
+			font-size: 12px;
+			cursor: pointer;
+		}
+
+		/* Inspector Sidebar */
+		.inspector {
+			border-left: 1px solid var(--ui-border);
+			background: var(--ui-panel);
+			display: flex;
+			flex-direction: column;
+			max-block-size: 100dvh;
+			overflow-y: auto;
+			scrollbar-width: thin;
+			scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+		}
+
+		.inspector-head {
+			position: sticky;
+			top: 0;
+			z-index: 4;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			padding: 12px 16px;
+			background: rgba(14, 16, 23, 0.92);
+			backdrop-filter: blur(10px);
+			border-bottom: 1px solid var(--ui-border);
+		}
+
+		.inspector-head h2 {
+			margin: 0;
+			font-size: 13px;
+			font-weight: 650;
+		}
+
+		.inspector-head span {
+			font-size: 11px;
+			color: var(--ui-muted);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+		}
+
+		details.section {
+			border-bottom: 1px solid var(--ui-border);
+		}
+
+		details.section > summary {
+			list-style: none;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 8px;
+			padding: 11px 16px;
+			cursor: pointer;
+			user-select: none;
+			font-size: 12.5px;
+			font-weight: 600;
+			color: #dde1ec;
+			transition: background 120ms ease;
+		}
+
+		details.section > summary::-webkit-details-marker {
+			display: none;
+		}
+
+		details.section > summary:hover {
+			background: rgba(255, 255, 255, 0.03);
+		}
+
+		.sum-left {
+			display: inline-flex;
+			align-items: center;
+			gap: 8px;
+		}
+
+		.swatch-dot {
+			inline-size: 9px;
+			block-size: 9px;
+			border-radius: 50%;
+			box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+			flex-shrink: 0;
+		}
+
+		.chev {
+			color: var(--ui-muted);
+			font-size: 11px;
+			transition: transform 160ms ease;
+		}
+
+		details.section[open] > summary .chev {
+			transform: rotate(90deg);
+		}
+
+		.section-body {
+			padding: 4px 16px 14px;
+			display: grid;
+			gap: 10px;
+		}
+
+		/* Controls */
+		.ctrl-row {
+			display: grid;
+			grid-template-columns: 74px minmax(0, 1fr) 62px;
+			align-items: center;
+			gap: 8px;
+		}
+
+		.ctrl-label {
+			font-size: 12px;
+			color: var(--ui-muted);
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		input[type="range"] {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 100%;
+			block-size: 18px;
+			background: transparent;
+			cursor: pointer;
+			margin: 0;
+		}
+
+		input[type="range"]::-webkit-slider-runnable-track {
+			block-size: 4px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.14);
+		}
+
+		input[type="range"]::-webkit-slider-thumb {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 13px;
+			block-size: 13px;
+			margin-top: -4.5px;
+			border-radius: 50%;
+			background: #eceef4;
+			border: 2px solid #0b0c11;
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+			transition: transform 100ms ease, background 120ms ease;
+		}
+
+		input[type="range"]:hover::-webkit-slider-thumb {
+			background: var(--ui-accent-2);
+			transform: scale(1.08);
+		}
+
+		input[type="range"]::-moz-range-track {
+			block-size: 4px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.14);
+		}
+
+		input[type="range"]::-moz-range-thumb {
+			inline-size: 13px;
+			block-size: 13px;
+			border-radius: 50%;
+			background: #eceef4;
+			border: 2px solid #0b0c11;
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+		}
+
+		.num-input {
+			inline-size: 100%;
+			padding: 4px 6px;
+			border-radius: 6px;
+			border: 1px solid var(--ui-border);
+			background: var(--ui-input);
+			color: var(--ui-text);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11.5px;
+			text-align: right;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.color-row {
+			display: grid;
+			grid-template-columns: 74px 30px minmax(0, 1fr);
+			align-items: center;
+			gap: 8px;
+		}
+
+		.color-row.with-extra {
+			grid-template-columns: 74px 30px minmax(0, 1fr) auto;
+		}
+
+		input[type="color"] {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 30px;
+			block-size: 26px;
+			border: 1px solid var(--ui-border-strong);
+			border-radius: 6px;
+			padding: 0;
+			background: transparent;
+			cursor: pointer;
+			overflow: hidden;
+		}
+
+		input[type="color"]::-webkit-color-swatch-wrapper {
+			padding: 0;
+		}
+
+		input[type="color"]::-webkit-color-swatch {
+			border: 0;
+		}
+
+		input[type="color"]::-moz-color-swatch {
+			border: 0;
+		}
+
+		.hex-input {
+			inline-size: 100%;
+			padding: 4px 8px;
+			border-radius: 6px;
+			border: 1px solid var(--ui-border);
+			background: var(--ui-input);
+			color: var(--ui-text);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 12px;
+			text-transform: lowercase;
+		}
+
+		.field-row {
+			display: grid;
+			grid-template-columns: 74px minmax(0, 1fr);
+			align-items: center;
+			gap: 8px;
+		}
+
+		.inline-check {
+			display: inline-flex;
+			align-items: center;
+			gap: 5px;
+			font-size: 11.5px;
+			color: var(--ui-muted);
+			cursor: pointer;
+			white-space: nowrap;
+		}
+
+		.inline-check input {
+			accent-color: var(--ui-accent);
+			cursor: pointer;
+		}
+
+		.divider-note {
+			font-size: 11px;
+			color: var(--ui-muted);
+			padding: 6px 8px;
+			border-radius: 7px;
+			background: rgba(255, 255, 255, 0.03);
+			border: 1px dashed var(--ui-border);
+			line-height: 1.45;
+		}
+
+		.hidden {
+			display: none !important;
+		}
+
+		/* Dialog */
+		dialog {
+			border: 1px solid var(--ui-border-strong);
+			border-radius: 14px;
+			background: var(--ui-panel);
+			color: var(--ui-text);
+			padding: 0;
+			inline-size: min(560px, calc(100vw - 32px));
+			box-shadow: 0 32px 96px rgba(0, 0, 0, 0.8);
+		}
+
+		dialog::backdrop {
+			background: rgba(0, 0, 0, 0.65);
+			backdrop-filter: blur(4px);
+		}
+
+		.dialog-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			padding: 14px 18px;
+			border-bottom: 1px solid var(--ui-border);
+		}
+
+		.dialog-head h3 {
+			margin: 0;
+			font-size: 14px;
+			font-weight: 650;
+		}
+
+		.dialog-body {
+			padding: 16px 18px;
+			display: grid;
+			gap: 12px;
+		}
+
+		.json-area {
+			inline-size: 100%;
+			min-block-size: 240px;
+			resize: vertical;
+			padding: 10px 12px;
+			border-radius: 8px;
+			border: 1px solid var(--ui-border-strong);
+			background: var(--ui-input);
+			color: #d9e0f0;
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11.5px;
+			line-height: 1.5;
+		}
+
+		.dialog-error {
+			color: #ff8e8e;
+			font-size: 12px;
+			min-block-size: 16px;
+		}
+
+		.dialog-foot {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 8px;
+			flex-wrap: wrap;
+			padding: 12px 18px;
+			border-top: 1px solid var(--ui-border);
+		}
+
+		/* Toast */
+		.toast {
+			position: fixed;
+			left: 50%;
+			bottom: 24px;
+			transform: translateX(-50%) translateY(14px);
+			padding: 8px 16px;
+			border-radius: 999px;
+			background: #1b2030;
+			border: 1px solid rgba(255, 255, 255, 0.18);
+			color: #f4f6fb;
+			font-size: 12.5px;
+			box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+			opacity: 0;
+			pointer-events: none;
+			transition: opacity 180ms ease, transform 180ms ease;
+			z-index: 999;
+		}
+
+		.toast.show {
+			opacity: 1;
+			transform: translateX(-50%) translateY(0);
+		}
+
+		/* Responsive */
+		@media (max-width: 920px) {
+			.app {
+				grid-template-columns: 1fr;
+			}
+			.inspector {
+				border-left: 0;
+				border-top: 1px solid var(--ui-border);
+				max-block-size: none;
+			}
+			.canvas-frame {
+				inline-size: min(440px, 100%);
+			}
+		}
+	</style>
+</head>
+<body>
+	<div class="app">
+		<!-- Left: Live Icon Stage -->
+		<div class="stage-col">
+			<header class="topbar">
+				<div class="brand">
+					<div class="brand-badge" id="brandBadge" aria-hidden="true"></div>
+					<div>
+						<h1>SplatSafe 图标编辑器</h1>
+						<div class="brand-sub">1:1 像素拟合矢量还原 · viewBox 0 0 1000 1000</div>
+					</div>
+				</div>
+
+				<div class="stage-controls">
+					<div class="segmented" role="group" aria-label="预览模式">
+						<button type="button" class="seg-btn" data-mode="standard" aria-pressed="true">标准画布</button>
+						<button type="button" class="seg-btn" data-mode="app" aria-pressed="false">App 图标圆角</button>
+						<button type="button" class="seg-btn" data-mode="multi" aria-pressed="false">多尺寸预览</button>
+					</div>
+
+					<label class="toggle-pill" title="显示中心十字线与当前选中椭圆虚线框">
+						<input type="checkbox" id="toggleGuides" />
+						<span class="toggle-dot" aria-hidden="true"></span>
+						<span>辅助线</span>
+					</label>
+
+					<button type="button" class="btn btn-ghost" id="resetBtn">重置默认</button>
+				</div>
+			</header>
+
+			<main class="stage-main">
+				<div class="canvas-frame" id="canvasFrame">
+					<svg
+						id="iconSvg"
+						xmlns="http://www.w3.org/2000/svg"
+						viewBox="0 0 1000 1000"
+						role="img"
+						aria-label="SplatSafe 图标实时预览"
+					>
+						<defs>
+							<clipPath id="big-splat-clip">
+								<ellipse id="clipBigEllipse" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" />
+							</clipPath>
+							<filter id="big-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+								<feGaussianBlur id="bigBlurNode" stdDeviation="0" />
+							</filter>
+							<filter id="small-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+								<feGaussianBlur id="smallBlurNode" stdDeviation="0" />
+							</filter>
+							<filter id="global-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+								<feGaussianBlur id="globalBlurNode" stdDeviation="0" />
+							</filter>
+						</defs>
+
+						<rect id="bgRect" x="0" y="0" width="1000" height="1000" fill="#0b0c11" />
+
+						<g id="globalGroup">
+							<g id="bracketGroup" fill="none" stroke="#cbcfd6" stroke-width="5.5" stroke-linecap="butt" stroke-linejoin="miter">
+								<path id="bracketTL" />
+								<path id="bracketTR" />
+								<path id="bracketBL" />
+								<path id="bracketBR" />
+							</g>
+
+							<g id="splatsGroup" style="isolation: isolate;">
+								<ellipse
+									id="bigEllipse"
+									class="draggable"
+									data-target="big"
+									cx="522.3"
+									cy="479.7"
+									rx="213"
+									ry="136"
+									transform="rotate(45 522.3 479.7)"
+									fill="#ff561f"
+								/>
+								<ellipse
+									id="smallEllipse"
+									class="draggable"
+									data-target="small"
+									cx="427.8"
+									cy="574.5"
+									rx="129.5"
+									ry="83"
+									transform="rotate(45 427.8 574.5)"
+									fill="#fe8737"
+								/>
+								<g id="overlapGroup" clip-path="url(#big-splat-clip)">
+									<ellipse
+										id="overlapEllipse"
+										class="draggable"
+										data-target="small"
+										cx="427.8"
+										cy="574.5"
+										rx="129.5"
+										ry="83"
+										transform="rotate(45 427.8 574.5)"
+										fill="#feab3e"
+									/>
+								</g>
+							</g>
+
+							<!-- Editor-only overlay guides (never exported) -->
+							<g id="guidesGroup" style="display: none; pointer-events: none;">
+								<line x1="500" y1="0" x2="500" y2="1000" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" stroke-dasharray="6 6" />
+								<line x1="0" y1="500" x2="1000" y2="500" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" stroke-dasharray="6 6" />
+								<rect id="guideBracketBox" x="198" y="198" width="604" height="604" fill="none" stroke="rgba(203,207,214,0.22)" stroke-width="1" stroke-dasharray="4 6" />
+								<ellipse id="guideSelectedEllipse" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="none" stroke="rgba(254,171,62,0.9)" stroke-width="2" stroke-dasharray="10 6" />
+								<circle id="guideCenterBig" cx="522.3" cy="479.7" r="5" fill="#fff" stroke="#0b0c11" stroke-width="2" />
+								<circle id="guideCenterSmall" cx="427.8" cy="574.5" r="5" fill="#feab3e" stroke="#0b0c11" stroke-width="2" />
+							</g>
+						</g>
+					</svg>
+				</div>
+
+				<div class="multisize-panel" id="multisizePanel" aria-label="多尺寸实时预览"></div>
+
+				<div class="stage-hint">
+					<span>可直接拖动两个橙色椭圆调整位置</span>
+					<span id="coordReadout"><code>大</code> (522.3, 479.7) · <code>小</code> (427.8, 574.5)</span>
+				</div>
+			</main>
+
+			<footer class="export-bar">
+				<div class="export-group">
+					<button type="button" class="btn btn-primary" id="copySvgBtn">复制 SVG</button>
+					<button type="button" class="btn" id="downloadSvgBtn">下载 SVG</button>
+					<select class="select-sm" id="pngSizeSelect" aria-label="导出 PNG 尺寸">
+						<option value="512">512 × 512</option>
+						<option value="1024" selected>1024 × 1024</option>
+						<option value="2048">2048 × 2048</option>
+					</select>
+					<button type="button" class="btn" id="downloadPngBtn">下载 PNG</button>
+				</div>
+				<div class="export-group">
+					<button type="button" class="btn btn-ghost" id="openJsonBtn">导出 / 导入 JSON</button>
+				</div>
+			</footer>
+		</div>
+
+		<!-- Right: Parameter Inspector -->
+		<aside class="inspector" aria-label="参数编辑面板">
+			<div class="inspector-head">
+				<h2>参数面板</h2>
+				<span>SVG Vector</span>
+			</div>
+
+			<!-- 1. Colors & Background -->
+			<details class="section" open>
+				<summary>
+					<span class="sum-left">
+						<span class="swatch-dot" id="dotPalette" style="background: linear-gradient(135deg, #ff561f 50%, #feab3e 50%);"></span>
+						<span>色彩与背景</span>
+					</span>
+					<span class="chev" aria-hidden="true">▸</span>
+				</summary>
+				<div class="section-body">
+					<div class="color-row with-extra">
+						<label class="ctrl-label" for="bgColorHex">背景色</label>
+						<input type="color" id="bgColorPicker" data-bind="bg" aria-label="背景色选择器" />
+						<input type="text" class="hex-input" id="bgColorHex" data-bind-hex="bg" maxlength="7" />
+						<label class="inline-check">
+							<input type="checkbox" id="bgTransparent" data-bind="transparent" />
+							<span>透明底</span>
+						</label>
+					</div>
+
+					<div class="color-row">
+						<label class="ctrl-label" for="bracketColorHex">取景框</label>
+						<input type="color" id="bracketColorPicker" data-bind="bracket.color" aria-label="取景框颜色" />
+						<input type="text" class="hex-input" id="bracketColorHex" data-bind-hex="bracket.color" maxlength="7" />
+					</div>
+
+					<div class="color-row">
+						<label class="ctrl-label" for="bigColorHex">大椭圆</label>
+						<input type="color" id="bigColorPicker" data-bind="big.color" aria-label="大椭圆颜色" />
+						<input type="text" class="hex-input" id="bigColorHex" data-bind-hex="big.color" maxlength="7" />
+					</div>
+
+					<div class="color-row">
+						<label class="ctrl-label" for="smallColorHex">小椭圆</label>
+						<input type="color" id="smallColorPicker" data-bind="small.color" aria-label="小椭圆颜色" />
+						<input type="text" class="hex-input" id="smallColorHex" data-bind-hex="small.color" maxlength="7" />
+					</div>
+
+					<div class="field-row">
+						<label class="ctrl-label" for="overlapMode">交叠模式</label>
+						<select class="select-sm" id="overlapMode" data-bind="overlap.mode">
+							<option value="exact">精准纯色（ClipPath 还原）</option>
+							<option value="blend">混合模式（mix-blend-mode）</option>
+						</select>
+					</div>
+
+					<div class="color-row" id="overlapColorRow">
+						<label class="ctrl-label" for="overlapColorHex">交叠区</label>
+						<input type="color" id="overlapColorPicker" data-bind="overlap.color" aria-label="交叠区颜色" />
+						<input type="text" class="hex-input" id="overlapColorHex" data-bind-hex="overlap.color" maxlength="7" />
+					</div>
+
+					<div class="field-row hidden" id="blendModeRow">
+						<label class="ctrl-label" for="blendMode">混合模式</label>
+						<select class="select-sm" id="blendMode" data-bind="overlap.blendMode">
+							<option value="screen">screen（滤色）</option>
+							<option value="lighten">lighten（变亮）</option>
+							<option value="plus-lighter">plus-lighter（线性减淡）</option>
+							<option value="normal">normal（正常叠加）</option>
+						</select>
+					</div>
+				</div>
+			</details>
+
+			<!-- 2. Viewfinder Brackets -->
+			<details class="section" open>
+				<summary>
+					<span class="sum-left">
+						<span class="swatch-dot" id="dotBracket" style="background: #cbcfd6;"></span>
+						<span>取景框（四角）</span>
+					</span>
+					<span class="chev" aria-hidden="true">▸</span>
+				</summary>
+				<div class="section-body" id="bracketControls"></div>
+			</details>
+
+			<!-- 3. Big Ellipse -->
+			<details class="section" open>
+				<summary>
+					<span class="sum-left">
+						<span class="swatch-dot" id="dotBig" style="background: #ff561f;"></span>
+						<span>大椭圆（高斯主球）</span>
+					</span>
+					<span class="chev" aria-hidden="true">▸</span>
+				</summary>
+				<div class="section-body" id="bigControls"></div>
+			</details>
+
+			<!-- 4. Small Ellipse -->
+			<details class="section" open>
+				<summary>
+					<span class="sum-left">
+						<span class="swatch-dot" id="dotSmall" style="background: #fe8737;"></span>
+						<span>小椭圆（高斯副球）</span>
+					</span>
+					<span class="chev" aria-hidden="true">▸</span>
+				</summary>
+				<div class="section-body" id="smallControls"></div>
+			</details>
+
+			<!-- 5. Global & Filters -->
+			<details class="section" open>
+				<summary>
+					<span class="sum-left">
+						<span class="swatch-dot" style="background: #8b90a0;"></span>
+						<span>画布与全局滤镜</span>
+					</span>
+					<span class="chev" aria-hidden="true">▸</span>
+				</summary>
+				<div class="section-body" id="globalControls"></div>
+			</details>
+		</aside>
+	</div>
+
+	<!-- JSON Import / Export Dialog -->
+	<dialog id="jsonDialog" aria-labelledby="jsonDialogTitle">
+		<div class="dialog-head">
+			<h3 id="jsonDialogTitle">导出 / 导入参数 JSON</h3>
+			<button type="button" class="btn btn-ghost" id="closeJsonBtn" aria-label="关闭弹窗">关闭</button>
+		</div>
+		<div class="dialog-body">
+			<textarea id="jsonTextarea" class="json-area" spellcheck="false" aria-label="图标参数 JSON"></textarea>
+			<div class="dialog-error" id="jsonError" role="alert"></div>
+		</div>
+		<div class="dialog-foot">
+			<div class="export-group">
+				<button type="button" class="btn" id="copyJsonBtn">复制 JSON</button>
+				<button type="button" class="btn" id="downloadJsonBtn">下载 JSON</button>
+			</div>
+			<button type="button" class="btn btn-primary" id="applyJsonBtn">应用导入</button>
+		</div>
+	</dialog>
+
+	<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+	<script>
+		(() => {
+			"use strict";
+
+			const DEFAULTS = {
+				bg: "#0b0c11",
+				transparent: false,
+				bracket: {
+					color: "#cbcfd6",
+					inset: 198,
+					armLength: 126.5,
+					strokeWidth: 5.5,
+					cornerRadius: 0,
+					linecap: "butt",
+					opacity: 1,
+				},
+				big: {
+					color: "#ff561f",
+					cx: 522.3,
+					cy: 479.7,
+					rx: 213,
+					ry: 136,
+					angle: 45,
+					blur: 0,
+					opacity: 1,
+				},
+				small: {
+					color: "#fe8737",
+					cx: 427.8,
+					cy: 574.5,
+					rx: 129.5,
+					ry: 83,
+					angle: 45,
+					blur: 0,
+					opacity: 1,
+				},
+				overlap: {
+					color: "#feab3e",
+					mode: "exact",
+					blendMode: "screen",
+				},
+				global: {
+					scale: 1,
+					globalBlur: 0,
+					bgRadius: 0,
+				},
+			};
+
+			const clone = (obj) => JSON.parse(JSON.stringify(obj));
+
+			let state = clone(DEFAULTS);
+			let previewMode = "standard"; // 'standard' | 'app' | 'multi'
+			let showGuides = false;
+			let selectedEllipse = "big";
+			let toastTimer = null;
+
+			// DOM refs
+			const $ = (id) => document.getElementById(id);
+			const svgEl = $("iconSvg");
+			const canvasFrame = $("canvasFrame");
+			const multisizePanel = $("multisizePanel");
+			const brandBadge = $("brandBadge");
+			const coordReadout = $("coordReadout");
+			const toastEl = $("toast");
+
+			const bgRect = $("bgRect");
+			const globalGroup = $("globalGroup");
+			const bracketGroup = $("bracketGroup");
+			const bracketTL = $("bracketTL");
+			const bracketTR = $("bracketTR");
+			const bracketBL = $("bracketBL");
+			const bracketBR = $("bracketBR");
+
+			const splatsGroup = $("splatsGroup");
+			const bigEllipse = $("bigEllipse");
+			const smallEllipse = $("smallEllipse");
+			const overlapGroup = $("overlapGroup");
+			const overlapEllipse = $("overlapEllipse");
+			const clipBigEllipse = $("clipBigEllipse");
+
+			const bigBlurNode = $("bigBlurNode");
+			const smallBlurNode = $("smallBlurNode");
+			const globalBlurNode = $("globalBlurNode");
+
+			const guidesGroup = $("guidesGroup");
+			const guideBracketBox = $("guideBracketBox");
+			const guideSelectedEllipse = $("guideSelectedEllipse");
+			const guideCenterBig = $("guideCenterBig");
+			const guideCenterSmall = $("guideCenterSmall");
+
+			const overlapColorRow = $("overlapColorRow");
+			const blendModeRow = $("blendModeRow");
+
+			const dotPalette = $("dotPalette");
+			const dotBracket = $("dotBracket");
+			const dotBig = $("dotBig");
+			const dotSmall = $("dotSmall");
+
+			const jsonDialog = $("jsonDialog");
+			const jsonTextarea = $("jsonTextarea");
+			const jsonError = $("jsonError");
+
+			// Path helpers
+			function getAt(obj, path) {
+				return path.split(".").reduce((acc, k) => acc[k], obj);
+			}
+
+			function setAt(obj, path, value) {
+				const keys = path.split(".");
+				const last = keys.pop();
+				const parent = keys.reduce((acc, k) => acc[k], obj);
+				parent[last] = value;
+			}
+
+			function fmt(n) {
+				const r = Math.round(n * 100) / 100;
+				return Number.isInteger(r) ? String(r) : String(r);
+			}
+
+			function normalizeHex(val) {
+				if (typeof val !== "string") return null;
+				const s = val.trim().toLowerCase();
+				if (/^#[0-9a-f]{6}$/.test(s)) return s;
+				if (/^[0-9a-f]{6}$/.test(s)) return `#${s}`;
+				if (/^#[0-9a-f]{3}$/.test(s)) {
+					return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+				}
+				return null;
+			}
+
+			function showToast(msg) {
+				toastEl.textContent = msg;
+				toastEl.classList.add("show");
+				clearTimeout(toastTimer);
+				toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2000);
+			}
+
+			function computeBracketPaths(b) {
+				const inset = b.inset;
+				const sw = b.strokeWidth;
+				const arm = b.armLength;
+				const p = inset + sw / 2;
+				const q = 1000 - inset - sw / 2;
+				const a = inset + arm;
+				const e = 1000 - inset - arm;
+				const r = Math.min(Math.max(0, b.cornerRadius), Math.max(0, arm - sw));
+
+				if (r <= 0.01) {
+					return {
+						tl: `M ${fmt(p)} ${fmt(a)} L ${fmt(p)} ${fmt(p)} L ${fmt(a)} ${fmt(p)}`,
+						tr: `M ${fmt(e)} ${fmt(p)} L ${fmt(q)} ${fmt(p)} L ${fmt(q)} ${fmt(a)}`,
+						bl: `M ${fmt(p)} ${fmt(e)} L ${fmt(p)} ${fmt(q)} L ${fmt(a)} ${fmt(q)}`,
+						br: `M ${fmt(e)} ${fmt(q)} L ${fmt(q)} ${fmt(q)} L ${fmt(q)} ${fmt(e)}`,
+					};
+				}
+				return {
+					tl: `M ${fmt(p)} ${fmt(a)} L ${fmt(p)} ${fmt(p + r)} Q ${fmt(p)} ${fmt(p)} ${fmt(p + r)} ${fmt(p)} L ${fmt(a)} ${fmt(p)}`,
+					tr: `M ${fmt(e)} ${fmt(p)} L ${fmt(q - r)} ${fmt(p)} Q ${fmt(q)} ${fmt(p)} ${fmt(q)} ${fmt(p + r)} L ${fmt(q)} ${fmt(a)}`,
+					bl: `M ${fmt(p)} ${fmt(e)} L ${fmt(p)} ${fmt(q - r)} Q ${fmt(p)} ${fmt(q)} ${fmt(p + r)} ${fmt(q)} L ${fmt(a)} ${fmt(q)}`,
+					br: `M ${fmt(e)} ${fmt(q)} L ${fmt(q - r)} ${fmt(q)} Q ${fmt(q)} ${fmt(q)} ${fmt(q)} ${fmt(q - r)} L ${fmt(q)} ${fmt(e)}`,
+				};
+			}
+
+			// Build slider rows declaratively
+			const SLIDER_SPECS = {
+				bracketControls: [
+					{ path: "bracket.inset", label: "边距 inset", min: 50, max: 350, step: 0.5 },
+					{ path: "bracket.armLength", label: "臂长 length", min: 30, max: 240, step: 0.5 },
+					{ path: "bracket.strokeWidth", label: "线宽 stroke", min: 1, max: 24, step: 0.5 },
+					{ path: "bracket.cornerRadius", label: "圆角 radius", min: 0, max: 40, step: 0.5 },
+					{ path: "bracket.opacity", label: "不透明度", min: 0, max: 1, step: 0.01 },
+				],
+				bigControls: [
+					{ path: "big.cx", label: "中心 X", min: 0, max: 1000, step: 0.1 },
+					{ path: "big.cy", label: "中心 Y", min: 0, max: 1000, step: 0.1 },
+					{ path: "big.rx", label: "长轴 rx", min: 10, max: 450, step: 0.5 },
+					{ path: "big.ry", label: "短轴 ry", min: 10, max: 450, step: 0.5 },
+					{ path: "big.angle", label: "旋转角 °", min: -180, max: 180, step: 0.5 },
+					{ path: "big.blur", label: "模糊 blur", min: 0, max: 40, step: 0.5 },
+					{ path: "big.opacity", label: "不透明度", min: 0, max: 1, step: 0.01 },
+				],
+				smallControls: [
+					{ path: "small.cx", label: "中心 X", min: 0, max: 1000, step: 0.1 },
+					{ path: "small.cy", label: "中心 Y", min: 0, max: 1000, step: 0.1 },
+					{ path: "small.rx", label: "长轴 rx", min: 10, max: 400, step: 0.5 },
+					{ path: "small.ry", label: "短轴 ry", min: 10, max: 400, step: 0.5 },
+					{ path: "small.angle", label: "旋转角 °", min: -180, max: 180, step: 0.5 },
+					{ path: "small.blur", label: "模糊 blur", min: 0, max: 40, step: 0.5 },
+					{ path: "small.opacity", label: "不透明度", min: 0, max: 1, step: 0.01 },
+				],
+				globalControls: [
+					{ path: "global.scale", label: "整体缩放", min: 0.5, max: 1.5, step: 0.01 },
+					{ path: "global.globalBlur", label: "全局模糊", min: 0, max: 30, step: 0.5 },
+					{ path: "global.bgRadius", label: "预览圆角 %", min: 0, max: 50, step: 0.5 },
+				],
+			};
+
+			const controlBindings = new Map(); // path -> { range, num }
+
+			function buildControls() {
+				for (const [containerId, specs] of Object.entries(SLIDER_SPECS)) {
+					const container = $(containerId);
+					const frag = document.createDocumentFragment();
+					for (const spec of specs) {
+						const row = document.createElement("div");
+						row.className = "ctrl-row";
+
+						const label = document.createElement("label");
+						label.className = "ctrl-label";
+						label.textContent = spec.label;
+						const numId = `num-${spec.path.replace(/\./g, "-")}`;
+						label.setAttribute("for", numId);
+
+						const range = document.createElement("input");
+						range.type = "range";
+						range.min = String(spec.min);
+						range.max = String(spec.max);
+						range.step = String(spec.step);
+						range.setAttribute("aria-label", spec.label);
+
+						const num = document.createElement("input");
+						num.type = "number";
+						num.id = numId;
+						num.className = "num-input";
+						num.min = String(spec.min);
+						num.max = String(spec.max);
+						num.step = String(spec.step);
+
+						const onChange = (raw) => {
+							const parsed = parseFloat(raw);
+							if (Number.isNaN(parsed)) return;
+							const clamped = Math.min(spec.max, Math.max(spec.min, parsed));
+							setAt(state, spec.path, clamped);
+							if (spec.path.startsWith("big.")) selectedEllipse = "big";
+							if (spec.path.startsWith("small.")) selectedEllipse = "small";
+							render();
+						};
+
+						range.addEventListener("input", () => onChange(range.value));
+						num.addEventListener("input", () => onChange(num.value));
+						num.addEventListener("change", () => syncInputs());
+
+						row.append(label, range, num);
+						frag.appendChild(row);
+						controlBindings.set(spec.path, { range, num });
+					}
+					container.appendChild(frag);
+				}
+
+				// Add linecap selector inside bracketControls
+				const capRow = document.createElement("div");
+				capRow.className = "field-row";
+				const capLabel = document.createElement("label");
+				capLabel.className = "ctrl-label";
+				capLabel.textContent = "线端样式";
+				capLabel.setAttribute("for", "bracketLinecap");
+
+				const capSelect = document.createElement("select");
+				capSelect.id = "bracketLinecap";
+				capSelect.className = "select-sm";
+				capSelect.dataset.bind = "bracket.linecap";
+				for (const [val, text] of [
+					["butt", "butt（平头齐边）"],
+					["square", "square（方头外延）"],
+					["round", "round（圆头端点）"],
+				]) {
+					const opt = document.createElement("option");
+					opt.value = val;
+					opt.textContent = text;
+					capSelect.appendChild(opt);
+				}
+				capSelect.addEventListener("change", () => {
+					state.bracket.linecap = capSelect.value;
+					render();
+				});
+				capRow.append(capLabel, capSelect);
+				$("bracketControls").appendChild(capRow);
+
+				// Add note inside globalControls
+				const note = document.createElement("div");
+				note.className = "divider-note";
+				note.textContent = "模糊值为 0 时不挂载 SVG filter，导出图标保持锐利矢量边缘。调整全局模糊可模拟相机失焦/合焦效果。";
+				$("globalControls").appendChild(note);
+			}
+
+			// Wire static color/checkbox/select bindings
+			function bindStaticControls() {
+				document.querySelectorAll('input[type="color"][data-bind]').forEach((el) => {
+					el.addEventListener("input", () => {
+						setAt(state, el.dataset.bind, el.value.toLowerCase());
+						render();
+					});
+				});
+
+				document.querySelectorAll('input[type="text"][data-bind-hex]').forEach((el) => {
+					el.addEventListener("input", () => {
+						const hex = normalizeHex(el.value);
+						if (hex) {
+							setAt(state, el.dataset.bindHex, hex);
+							render({ skipHexEl: el });
+						}
+					});
+					el.addEventListener("blur", () => syncInputs());
+				});
+
+				$("bgTransparent").addEventListener("change", (e) => {
+					state.transparent = e.target.checked;
+					render();
+				});
+
+				$("overlapMode").addEventListener("change", (e) => {
+					state.overlap.mode = e.target.value;
+					render();
+				});
+
+				$("blendMode").addEventListener("change", (e) => {
+					state.overlap.blendMode = e.target.value;
+					render();
+				});
+
+				$("toggleGuides").addEventListener("change", (e) => {
+					showGuides = e.target.checked;
+					render();
+				});
+
+				document.querySelectorAll(".seg-btn[data-mode]").forEach((btn) => {
+					btn.addEventListener("click", () => {
+						previewMode = btn.dataset.mode;
+						document.querySelectorAll(".seg-btn[data-mode]").forEach((b) => {
+							b.setAttribute("aria-pressed", String(b === btn));
+						});
+						updatePreviewModeUI();
+						render();
+					});
+				});
+
+				$("resetBtn").addEventListener("click", () => {
+					state = clone(DEFAULTS);
+					selectedEllipse = "big";
+					render();
+					showToast("已重置为像素拟合默认参数");
+				});
+			}
+
+			function syncInputs(opts = {}) {
+				for (const [path, { range, num }] of controlBindings.entries()) {
+					const val = getAt(state, path);
+					const str = fmt(val);
+					if (document.activeElement !== range) range.value = String(val);
+					if (document.activeElement !== num) num.value = str;
+				}
+
+				document.querySelectorAll('input[type="color"][data-bind]').forEach((el) => {
+					el.value = getAt(state, el.dataset.bind);
+				});
+
+				document.querySelectorAll('input[type="text"][data-bind-hex]').forEach((el) => {
+					if (opts.skipHexEl === el) return;
+					el.value = getAt(state, el.dataset.bindHex);
+				});
+
+				$("bgTransparent").checked = state.transparent;
+				$("overlapMode").value = state.overlap.mode;
+				$("blendMode").value = state.overlap.blendMode;
+				const capSelect = $("bracketLinecap");
+				if (capSelect) capSelect.value = state.bracket.linecap;
+
+				const isExact = state.overlap.mode === "exact";
+				overlapColorRow.classList.toggle("hidden", !isExact);
+				blendModeRow.classList.toggle("hidden", isExact);
+			}
+
+			function updatePreviewModeUI() {
+				const isMulti = previewMode === "multi";
+				canvasFrame.classList.toggle("hidden", isMulti);
+				multisizePanel.classList.toggle("visible", isMulti);
+				canvasFrame.classList.toggle("app-preview", previewMode === "app");
+			}
+
+			function applyEllipseAttrs(el, spec) {
+				el.setAttribute("cx", fmt(spec.cx));
+				el.setAttribute("cy", fmt(spec.cy));
+				el.setAttribute("rx", fmt(spec.rx));
+				el.setAttribute("ry", fmt(spec.ry));
+				el.setAttribute("transform", `rotate(${fmt(spec.angle)} ${fmt(spec.cx)} ${fmt(spec.cy)})`);
+			}
+
+			// Generate clean standalone SVG markup for export and mini previews
+			function buildStandaloneSvg(s, { includeBg = true, width = 1000, height = 1000, idPrefix = "" } = {}) {
+				const paths = computeBracketPaths(s.bracket);
+				const hasBigBlur = s.big.blur > 0;
+				const hasSmallBlur = s.small.blur > 0;
+				const hasGlobalBlur = s.global.globalBlur > 0;
+				const isExact = s.overlap.mode === "exact";
+
+				const defs = [];
+				if (isExact) {
+					defs.push(
+						`<clipPath id="${idPrefix}big-splat-clip"><ellipse cx="${fmt(s.big.cx)}" cy="${fmt(s.big.cy)}" rx="${fmt(s.big.rx)}" ry="${fmt(s.big.ry)}" transform="rotate(${fmt(s.big.angle)} ${fmt(s.big.cx)} ${fmt(s.big.cy)})"/></clipPath>`,
+					);
+				}
+				if (hasBigBlur) {
+					defs.push(
+						`<filter id="${idPrefix}big-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${fmt(s.big.blur)}"/></filter>`,
+					);
+				}
+				if (hasSmallBlur) {
+					defs.push(
+						`<filter id="${idPrefix}small-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${fmt(s.small.blur)}"/></filter>`,
+					);
+				}
+				if (hasGlobalBlur) {
+					defs.push(
+						`<filter id="${idPrefix}global-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${fmt(s.global.globalBlur)}"/></filter>`,
+					);
+				}
+
+				const defsXml = defs.length ? `\n  <defs>\n    ${defs.join("\n    ")}\n  </defs>` : "";
+				const bgXml = includeBg
+					? `\n  <rect width="1000" height="1000" fill="${s.bg}"/>`
+					: "";
+
+				const gAttrs = [];
+				if (s.global.scale !== 1) {
+					gAttrs.push(`transform="translate(500 500) scale(${fmt(s.global.scale)}) translate(-500 -500)"`);
+				}
+				if (hasGlobalBlur) {
+					gAttrs.push(`filter="url(#${idPrefix}global-blur)"`);
+				}
+
+				const bAttrs = [
+					`fill="none"`,
+					`stroke="${s.bracket.color}"`,
+					`stroke-width="${fmt(s.bracket.strokeWidth)}"`,
+					`stroke-linecap="${s.bracket.linecap}"`,
+					`stroke-linejoin="miter"`,
+				];
+				if (s.bracket.opacity < 1) {
+					bAttrs.push(`opacity="${fmt(s.bracket.opacity)}"`);
+				}
+
+				const bigAttrs = [
+					`cx="${fmt(s.big.cx)}"`,
+					`cy="${fmt(s.big.cy)}"`,
+					`rx="${fmt(s.big.rx)}"`,
+					`ry="${fmt(s.big.ry)}"`,
+					`transform="rotate(${fmt(s.big.angle)} ${fmt(s.big.cx)} ${fmt(s.big.cy)})"`,
+					`fill="${s.big.color}"`,
+				];
+				if (s.big.opacity < 1) bigAttrs.push(`opacity="${fmt(s.big.opacity)}"`);
+				if (hasBigBlur) bigAttrs.push(`filter="url(#${idPrefix}big-blur)"`);
+
+				const smallAttrs = [
+					`cx="${fmt(s.small.cx)}"`,
+					`cy="${fmt(s.small.cy)}"`,
+					`rx="${fmt(s.small.rx)}"`,
+					`ry="${fmt(s.small.ry)}"`,
+					`transform="rotate(${fmt(s.small.angle)} ${fmt(s.small.cx)} ${fmt(s.small.cy)})"`,
+					`fill="${s.small.color}"`,
+				];
+				if (s.small.opacity < 1) smallAttrs.push(`opacity="${fmt(s.small.opacity)}"`);
+				if (hasSmallBlur) smallAttrs.push(`filter="url(#${idPrefix}small-blur)"`);
+				if (!isExact) smallAttrs.push(`style="mix-blend-mode:${s.overlap.blendMode}"`);
+
+				let overlapXml = "";
+				if (isExact) {
+					const ovAttrs = [
+						`cx="${fmt(s.small.cx)}"`,
+						`cy="${fmt(s.small.cy)}"`,
+						`rx="${fmt(s.small.rx)}"`,
+						`ry="${fmt(s.small.ry)}"`,
+						`transform="rotate(${fmt(s.small.angle)} ${fmt(s.small.cx)} ${fmt(s.small.cy)})"`,
+						`fill="${s.overlap.color}"`,
+					];
+					const ovOpacity = s.big.opacity * s.small.opacity;
+					if (ovOpacity < 1) ovAttrs.push(`opacity="${fmt(ovOpacity)}"`);
+					if (hasSmallBlur) ovAttrs.push(`filter="url(#${idPrefix}small-blur)"`);
+					overlapXml = `\n      <g clip-path="url(#${idPrefix}big-splat-clip)">\n        <ellipse ${ovAttrs.join(" ")}/>\n      </g>`;
+				}
+
+				const innerXml = [
+					`    <g ${bAttrs.join(" ")}>`,
+					`      <path d="${paths.tl}"/>`,
+					`      <path d="${paths.tr}"/>`,
+					`      <path d="${paths.bl}"/>`,
+					`      <path d="${paths.br}"/>`,
+					`    </g>`,
+					`    <g style="isolation:isolate">`,
+					`      <ellipse ${bigAttrs.join(" ")}/>`,
+					`      <ellipse ${smallAttrs.join(" ")}/>${overlapXml}`,
+					`    </g>`,
+				].join("\n");
+
+				const wrappedInner = gAttrs.length
+					? `\n  <g ${gAttrs.join(" ")}>\n${innerXml}\n  </g>`
+					: `\n${innerXml}`;
+
+				return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="${width}" height="${height}">${defsXml}${bgXml}${wrappedInner}\n</svg>`;
+			}
+
+			function renderMultiSizes() {
+				if (previewMode !== "multi") return;
+				const sizes = [128, 64, 32, 16];
+				multisizePanel.innerHTML = "";
+				for (const sz of sizes) {
+					const item = document.createElement("div");
+					item.className = "mini-item";
+					const box = document.createElement("div");
+					box.className = "mini-box" + (state.transparent ? " checker" : "");
+					box.style.inlineSize = `${sz}px`;
+					box.style.blockSize = `${sz}px`;
+					const radius = state.global.bgRadius > 0 ? state.global.bgRadius : 22;
+					box.style.borderRadius = `${radius}%`;
+					box.innerHTML = buildStandaloneSvg(state, {
+						includeBg: !state.transparent,
+						width: sz,
+						height: sz,
+						idPrefix: `mini${sz}-`,
+					});
+					const lbl = document.createElement("span");
+					lbl.className = "mini-label";
+					lbl.textContent = `${sz}px`;
+					item.append(box, lbl);
+					multisizePanel.appendChild(item);
+				}
+			}
+
+			function render(opts = {}) {
+				// Background
+				bgRect.setAttribute("fill", state.transparent ? "none" : state.bg);
+				canvasFrame.classList.toggle("checker", state.transparent);
+				if (previewMode === "standard") {
+					canvasFrame.style.borderRadius = `${state.global.bgRadius}%`;
+				} else if (previewMode === "app") {
+					canvasFrame.style.borderRadius = state.global.bgRadius > 0 ? `${state.global.bgRadius}%` : "22.37%";
+				}
+
+				// Global transform & blur
+				if (state.global.scale !== 1) {
+					globalGroup.setAttribute(
+						"transform",
+						`translate(500 500) scale(${fmt(state.global.scale)}) translate(-500 -500)`,
+					);
+				} else {
+					globalGroup.removeAttribute("transform");
+				}
+				if (state.global.globalBlur > 0) {
+					globalBlurNode.setAttribute("stdDeviation", fmt(state.global.globalBlur));
+					globalGroup.setAttribute("filter", "url(#global-blur)");
+				} else {
+					globalGroup.removeAttribute("filter");
+				}
+
+				// Brackets
+				const paths = computeBracketPaths(state.bracket);
+				bracketTL.setAttribute("d", paths.tl);
+				bracketTR.setAttribute("d", paths.tr);
+				bracketBL.setAttribute("d", paths.bl);
+				bracketBR.setAttribute("d", paths.br);
+				bracketGroup.setAttribute("stroke", state.bracket.color);
+				bracketGroup.setAttribute("stroke-width", fmt(state.bracket.strokeWidth));
+				bracketGroup.setAttribute("stroke-linecap", state.bracket.linecap);
+				if (state.bracket.opacity < 1) {
+					bracketGroup.setAttribute("opacity", fmt(state.bracket.opacity));
+				} else {
+					bracketGroup.removeAttribute("opacity");
+				}
+
+				// Big ellipse + clipPath mirror
+				applyEllipseAttrs(bigEllipse, state.big);
+				applyEllipseAttrs(clipBigEllipse, state.big);
+				bigEllipse.setAttribute("fill", state.big.color);
+				if (state.big.opacity < 1) {
+					bigEllipse.setAttribute("opacity", fmt(state.big.opacity));
+				} else {
+					bigEllipse.removeAttribute("opacity");
+				}
+				if (state.big.blur > 0) {
+					bigBlurNode.setAttribute("stdDeviation", fmt(state.big.blur));
+					bigEllipse.setAttribute("filter", "url(#big-blur)");
+				} else {
+					bigEllipse.removeAttribute("filter");
+				}
+
+				// Small ellipse
+				applyEllipseAttrs(smallEllipse, state.small);
+				smallEllipse.setAttribute("fill", state.small.color);
+				if (state.small.opacity < 1) {
+					smallEllipse.setAttribute("opacity", fmt(state.small.opacity));
+				} else {
+					smallEllipse.removeAttribute("opacity");
+				}
+				if (state.small.blur > 0) {
+					smallBlurNode.setAttribute("stdDeviation", fmt(state.small.blur));
+					smallEllipse.setAttribute("filter", "url(#small-blur)");
+				} else {
+					smallEllipse.removeAttribute("filter");
+				}
+
+				// Overlap region
+				const isExact = state.overlap.mode === "exact";
+				if (isExact) {
+					smallEllipse.style.mixBlendMode = "";
+					overlapGroup.style.display = "";
+					applyEllipseAttrs(overlapEllipse, state.small);
+					overlapEllipse.setAttribute("fill", state.overlap.color);
+					const ovOpacity = state.big.opacity * state.small.opacity;
+					if (ovOpacity < 1) {
+						overlapEllipse.setAttribute("opacity", fmt(ovOpacity));
+					} else {
+						overlapEllipse.removeAttribute("opacity");
+					}
+					if (state.small.blur > 0) {
+						overlapEllipse.setAttribute("filter", "url(#small-blur)");
+					} else {
+						overlapEllipse.removeAttribute("filter");
+					}
+				} else {
+					overlapGroup.style.display = "none";
+					smallEllipse.style.mixBlendMode = state.overlap.blendMode;
+				}
+
+				// Guides
+				guidesGroup.style.display = showGuides ? "" : "none";
+				if (showGuides) {
+					const inset = state.bracket.inset;
+					guideBracketBox.setAttribute("x", fmt(inset));
+					guideBracketBox.setAttribute("y", fmt(inset));
+					guideBracketBox.setAttribute("width", fmt(Math.max(0, 1000 - inset * 2)));
+					guideBracketBox.setAttribute("height", fmt(Math.max(0, 1000 - inset * 2)));
+
+					const activeSpec = selectedEllipse === "small" ? state.small : state.big;
+					applyEllipseAttrs(guideSelectedEllipse, activeSpec);
+
+					guideCenterBig.setAttribute("cx", fmt(state.big.cx));
+					guideCenterBig.setAttribute("cy", fmt(state.big.cy));
+					guideCenterSmall.setAttribute("cx", fmt(state.small.cx));
+					guideCenterSmall.setAttribute("cy", fmt(state.small.cy));
+				}
+
+				// Swatches & header badge
+				dotPalette.style.background = `linear-gradient(135deg, ${state.big.color} 50%, ${state.overlap.color} 50%)`;
+				dotBracket.style.background = state.bracket.color;
+				dotBig.style.background = state.big.color;
+				dotSmall.style.background = state.small.color;
+
+				brandBadge.innerHTML = buildStandaloneSvg(state, {
+					includeBg: !state.transparent,
+					width: 28,
+					height: 28,
+					idPrefix: "badge-",
+				});
+
+				// Coordinate readout
+				coordReadout.innerHTML = `<code>大</code> (${fmt(state.big.cx)}, ${fmt(state.big.cy)}) · <code>小</code> (${fmt(state.small.cx)}, ${fmt(state.small.cy)})`;
+
+				syncInputs(opts);
+				renderMultiSizes();
+			}
+
+			// Direct Canvas Pointer Dragging
+			let dragState = null;
+
+			function clientToSvg(clientX, clientY) {
+				const pt = svgEl.createSVGPoint();
+				pt.x = clientX;
+				pt.y = clientY;
+				const ctm = svgEl.getScreenCTM();
+				if (!ctm) return { x: 0, y: 0 };
+				const res = pt.matrixTransform(ctm.inverse());
+				return { x: res.x, y: res.y };
+			}
+
+			svgEl.addEventListener("pointerdown", (e) => {
+				const targetEl = e.target.closest("[data-target]");
+				if (!targetEl) return;
+				const targetName = targetEl.dataset.target; // 'big' | 'small'
+				if (targetName !== "big" && targetName !== "small") return;
+				e.preventDefault();
+				selectedEllipse = targetName;
+				const startPt = clientToSvg(e.clientX, e.clientY);
+				dragState = {
+					target: targetName,
+					pointerId: e.pointerId,
+					startX: startPt.x,
+					startY: startPt.y,
+					origCx: state[targetName].cx,
+					origCy: state[targetName].cy,
+				};
+				svgEl.setPointerCapture(e.pointerId);
+				svgEl.classList.add("is-dragging");
+				if (showGuides) render();
+			});
+
+			svgEl.addEventListener("pointermove", (e) => {
+				if (!dragState || e.pointerId !== dragState.pointerId) return;
+				const pt = clientToSvg(e.clientX, e.clientY);
+				const scale = state.global.scale || 1;
+				const dx = (pt.x - dragState.startX) / scale;
+				const dy = (pt.y - dragState.startY) / scale;
+				const nx = Math.min(1000, Math.max(0, Math.round((dragState.origCx + dx) * 10) / 10));
+				const ny = Math.min(1000, Math.max(0, Math.round((dragState.origCy + dy) * 10) / 10));
+				state[dragState.target].cx = nx;
+				state[dragState.target].cy = ny;
+				render();
+			});
+
+			function endDrag(e) {
+				if (!dragState) return;
+				if (e && e.pointerId !== dragState.pointerId) return;
+				if (svgEl.hasPointerCapture(dragState.pointerId)) {
+					svgEl.releasePointerCapture(dragState.pointerId);
+				}
+				dragState = null;
+				svgEl.classList.remove("is-dragging");
+			}
+
+			svgEl.addEventListener("pointerup", endDrag);
+			svgEl.addEventListener("pointercancel", endDrag);
+
+			// Export & Clipboard Helpers
+			async function copyText(text, successMsg) {
+				try {
+					await navigator.clipboard.writeText(text);
+					showToast(successMsg);
+				} catch {
+					const ta = document.createElement("textarea");
+					ta.value = text;
+					ta.style.position = "fixed";
+					ta.style.opacity = "0";
+					document.body.appendChild(ta);
+					ta.select();
+					document.execCommand("copy");
+					ta.remove();
+					showToast(successMsg);
+				}
+			}
+
+			function downloadBlob(blob, filename) {
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement("a");
+				a.href = url;
+				a.download = filename;
+				document.body.appendChild(a);
+				a.click();
+				a.remove();
+				setTimeout(() => URL.revokeObjectURL(url), 1000);
+			}
+
+			$("copySvgBtn").addEventListener("click", () => {
+				const svg = buildStandaloneSvg(state, {
+					includeBg: !state.transparent,
+					width: 1000,
+					height: 1000,
+				});
+				copyText(svg, "已复制纯净 SVG 代码");
+			});
+
+			$("downloadSvgBtn").addEventListener("click", () => {
+				const svg = buildStandaloneSvg(state, {
+					includeBg: !state.transparent,
+					width: 1000,
+					height: 1000,
+				});
+				const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+				downloadBlob(blob, "splatsafe-icon.svg");
+				showToast("已下载 splatsafe-icon.svg");
+			});
+
+			$("downloadPngBtn").addEventListener("click", () => {
+				const size = parseInt($("pngSizeSelect").value, 10) || 1024;
+				const svg = buildStandaloneSvg(state, {
+					includeBg: !state.transparent,
+					width: size,
+					height: size,
+				});
+				const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+				const url = URL.createObjectURL(blob);
+				const img = new Image();
+				img.onload = () => {
+					const canvas = document.createElement("canvas");
+					canvas.width = size;
+					canvas.height = size;
+					const ctx = canvas.getContext("2d");
+					ctx.drawImage(img, 0, 0, size, size);
+					URL.revokeObjectURL(url);
+					canvas.toBlob((pngBlob) => {
+						if (!pngBlob) {
+							showToast("PNG 导出失败");
+							return;
+						}
+						downloadBlob(pngBlob, `splatsafe-icon-${size}.png`);
+						showToast(`已下载 ${size}×${size} PNG`);
+					}, "image/png");
+				};
+				img.onerror = () => {
+					URL.revokeObjectURL(url);
+					showToast("SVG 渲染为 PNG 失败");
+				};
+				img.src = url;
+			});
+
+			// JSON Dialog
+			$("openJsonBtn").addEventListener("click", () => {
+				jsonError.textContent = "";
+				jsonTextarea.value = JSON.stringify(state, null, 2);
+				if (typeof jsonDialog.showModal === "function") {
+					jsonDialog.showModal();
+				} else {
+					jsonDialog.setAttribute("open", "");
+				}
+			});
+
+			$("closeJsonBtn").addEventListener("click", () => {
+				if (typeof jsonDialog.close === "function") {
+					jsonDialog.close();
+				} else {
+					jsonDialog.removeAttribute("open");
+				}
+			});
+
+			jsonDialog.addEventListener("click", (e) => {
+				if (e.target === jsonDialog) {
+					jsonDialog.close();
+				}
+			});
+
+			$("copyJsonBtn").addEventListener("click", () => {
+				copyText(jsonTextarea.value, "已复制参数 JSON");
+			});
+
+			$("downloadJsonBtn").addEventListener("click", () => {
+				const blob = new Blob([jsonTextarea.value], { type: "application/json;charset=utf-8" });
+				downloadBlob(blob, "splatsafe-icon-params.json");
+				showToast("已下载 splatsafe-icon-params.json");
+			});
+
+			function validateAndMerge(parsed) {
+				if (!parsed || typeof parsed !== "object") {
+					throw new Error("JSON 顶层必须是一个对象。");
+				}
+				const next = clone(DEFAULTS);
+				if (typeof parsed.bg === "string") {
+					const h = normalizeHex(parsed.bg);
+					if (h) next.bg = h;
+				}
+				if (typeof parsed.transparent === "boolean") next.transparent = parsed.transparent;
+
+				for (const section of ["bracket", "big", "small", "overlap", "global"]) {
+					const src = parsed[section];
+					if (!src || typeof src !== "object") continue;
+					for (const [k, defVal] of Object.entries(DEFAULTS[section])) {
+						if (!(k in src)) continue;
+						const v = src[k];
+						if (typeof defVal === "number" && typeof v === "number" && Number.isFinite(v)) {
+							next[section][k] = v;
+						} else if (typeof defVal === "string" && typeof v === "string") {
+							if (k === "color") {
+								const h = normalizeHex(v);
+								if (h) next[section][k] = h;
+							} else {
+								next[section][k] = v;
+							}
+						}
+					}
+				}
+				if (!["butt", "square", "round"].includes(next.bracket.linecap)) {
+					next.bracket.linecap = "butt";
+				}
+				if (!["exact", "blend"].includes(next.overlap.mode)) {
+					next.overlap.mode = "exact";
+				}
+				if (!["screen", "lighten", "plus-lighter", "normal"].includes(next.overlap.blendMode)) {
+					next.overlap.blendMode = "screen";
+				}
+				return next;
+			}
+
+			$("applyJsonBtn").addEventListener("click", () => {
+				try {
+					const parsed = JSON.parse(jsonTextarea.value);
+					state = validateAndMerge(parsed);
+					jsonError.textContent = "";
+					render();
+					jsonDialog.close();
+					showToast("已导入并应用参数");
+				} catch (err) {
+					jsonError.textContent = `导入失败：${err.message}`;
+				}
+			});
+
+			// Init
+			buildControls();
+			bindStaticControls();
+			updatePreviewModeUI();
+			render();
+		})();
+	</script>
+</body>
+</html>

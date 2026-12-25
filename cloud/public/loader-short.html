@@ -1,0 +1,1347 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+	<title>SplatSafe · 短时对焦加载动画</title>
+	<style>
+		:root {
+			color-scheme: dark;
+			--ui-bg: #07080c;
+			--ui-panel: #0e1017;
+			--ui-panel-2: #141722;
+			--ui-input: #0a0c12;
+			--ui-border: rgba(255, 255, 255, 0.09);
+			--ui-border-strong: rgba(255, 255, 255, 0.18);
+			--ui-text: #eceef4;
+			--ui-muted: #8b90a0;
+			--ui-accent: #ff6a2b;
+			--ui-accent-soft: rgba(255, 106, 43, 0.16);
+			--ui-accent-2: #feab3e;
+			--ui-radius: 12px;
+			--ui-radius-sm: 8px;
+		}
+
+		*, *::before, *::after {
+			box-sizing: border-box;
+		}
+
+		html, body {
+			margin: 0;
+			padding: 0;
+			min-block-size: 100dvh;
+			background: var(--ui-bg);
+			color: var(--ui-text);
+			font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+			-webkit-font-smoothing: antialiased;
+		}
+
+		button, input, select {
+			font: inherit;
+			color: inherit;
+		}
+
+		/* Layout */
+		.app {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) 360px;
+			min-block-size: 100dvh;
+		}
+
+		/* Left Stage Column */
+		.stage-col {
+			display: grid;
+			grid-template-rows: auto minmax(0, 1fr) auto;
+			min-inline-size: 0;
+			background:
+				radial-gradient(circle at 50% 44%, rgba(255, 106, 43, 0.05), transparent 54%),
+				var(--ui-bg);
+		}
+
+		.topbar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+			padding: 12px 20px;
+			border-bottom: 1px solid var(--ui-border);
+			background: rgba(14, 16, 23, 0.72);
+			backdrop-filter: blur(12px);
+		}
+
+		.brand {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+			min-inline-size: 0;
+		}
+
+		.brand-badge {
+			inline-size: 28px;
+			block-size: 28px;
+			border-radius: 7px;
+			border: 1px solid var(--ui-border-strong);
+			overflow: hidden;
+			flex-shrink: 0;
+			display: grid;
+			place-items: center;
+			background: #0b0c11;
+		}
+
+		.brand h1 {
+			margin: 0;
+			font-size: 14px;
+			font-weight: 650;
+			letter-spacing: -0.01em;
+		}
+
+		.brand-sub {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+		}
+
+		.top-actions {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+
+		/* Main Stage */
+		.stage-main {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 20px;
+			padding: 32px 24px;
+			min-block-size: 0;
+		}
+
+		.preview-wrap {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 14px;
+		}
+
+		.preview-card {
+			position: relative;
+			inline-size: 360px;
+			aspect-ratio: 1 / 1;
+			background: #0b0c11;
+			border: 1px solid rgba(255, 255, 255, 0.11);
+			border-radius: 20px;
+			overflow: hidden;
+			display: grid;
+			place-items: center;
+			cursor: pointer;
+			box-shadow:
+				0 28px 80px rgba(0, 0, 0, 0.68),
+				0 0 0 1px rgba(0, 0, 0, 0.5);
+			transition: inline-size 220ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 220ms ease, border-color 160ms ease;
+		}
+
+		.preview-card:hover {
+			border-color: rgba(255, 255, 255, 0.22);
+		}
+
+		.preview-card:focus-visible {
+			outline: 2px solid var(--ui-accent-2);
+			outline-offset: 4px;
+		}
+
+		.preview-card.size-lg {
+			inline-size: min(360px, 84vw);
+			border-radius: 20px;
+		}
+
+		.preview-card.size-md {
+			inline-size: 160px;
+			border-radius: 16px;
+		}
+
+		.preview-card.size-sm {
+			inline-size: 72px;
+			border-radius: 12px;
+		}
+
+		#loaderSvg {
+			display: block;
+			inline-size: 100%;
+			block-size: 100%;
+		}
+
+		.af-caption {
+			display: inline-flex;
+			align-items: center;
+			gap: 7px;
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11px;
+			letter-spacing: 0.16em;
+			color: var(--ui-muted);
+			min-block-size: 16px;
+			user-select: none;
+			transition: color 180ms ease;
+		}
+
+		.af-caption.hidden {
+			visibility: hidden;
+		}
+
+		.af-dot {
+			inline-size: 6px;
+			block-size: 6px;
+			border-radius: 50%;
+			background: var(--ui-accent);
+			box-shadow: 0 0 0 0 rgba(255, 106, 43, 0.5);
+			transition: background 180ms ease, box-shadow 180ms ease;
+		}
+
+		.af-caption.locked {
+			color: #e6eaf2;
+		}
+
+		.af-caption.locked .af-dot {
+			background: #6ee7b7;
+			box-shadow: 0 0 10px rgba(110, 231, 183, 0.7);
+		}
+
+		/* Phase Bar (outside preview card to keep card pure) */
+		.phase-wrap {
+			inline-size: min(360px, 84vw);
+			display: grid;
+			gap: 6px;
+		}
+
+		.phase-track {
+			inline-size: 100%;
+			block-size: 3px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.08);
+			overflow: hidden;
+		}
+
+		.phase-fill {
+			block-size: 100%;
+			inline-size: 0%;
+			border-radius: 999px;
+			background: linear-gradient(90deg, #ff561f, #feab3e);
+			transform-origin: left center;
+		}
+
+		.phase-meta {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			font-size: 11px;
+			color: var(--ui-muted);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-variant-numeric: tabular-nums;
+		}
+
+		/* Quick Controls Bar */
+		.quick-bar {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			gap: 10px;
+			flex-wrap: wrap;
+		}
+
+		.segmented {
+			display: inline-flex;
+			padding: 2px;
+			border-radius: 9px;
+			background: var(--ui-input);
+			border: 1px solid var(--ui-border);
+		}
+
+		.seg-btn {
+			border: 0;
+			background: transparent;
+			color: var(--ui-muted);
+			padding: 5px 10px;
+			border-radius: 7px;
+			font-size: 12px;
+			cursor: pointer;
+			transition: background 140ms ease, color 140ms ease;
+			white-space: nowrap;
+		}
+
+		.seg-btn:hover {
+			color: var(--ui-text);
+		}
+
+		.seg-btn[aria-pressed="true"] {
+			background: var(--ui-panel-2);
+			color: var(--ui-text);
+			box-shadow: inset 0 0 0 1px var(--ui-border-strong);
+		}
+
+		.btn {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 6px;
+			padding: 6px 12px;
+			border-radius: var(--ui-radius-sm);
+			border: 1px solid var(--ui-border-strong);
+			background: var(--ui-panel-2);
+			color: var(--ui-text);
+			font-size: 12px;
+			font-weight: 500;
+			cursor: pointer;
+			transition: background 140ms ease, border-color 140ms ease, transform 90ms ease;
+			white-space: nowrap;
+		}
+
+		.btn:hover {
+			background: #1c2030;
+			border-color: rgba(255, 255, 255, 0.28);
+		}
+
+		.btn:active {
+			transform: translateY(1px);
+		}
+
+		.btn-primary {
+			background: var(--ui-accent);
+			border-color: var(--ui-accent);
+			color: #0b0c11;
+			font-weight: 650;
+		}
+
+		.btn-primary:hover {
+			background: #ff7a42;
+			border-color: #ff7a42;
+		}
+
+		.btn-ghost {
+			background: transparent;
+			border-color: var(--ui-border);
+			color: var(--ui-muted);
+		}
+
+		.btn-ghost:hover {
+			color: var(--ui-text);
+			background: rgba(255, 255, 255, 0.05);
+		}
+
+		.btn:focus-visible,
+		.seg-btn:focus-visible,
+		input:focus-visible {
+			outline: 2px solid var(--ui-accent-2);
+			outline-offset: 2px;
+		}
+
+		.kbd-hint {
+			font-size: 11px;
+			color: var(--ui-muted);
+			text-align: center;
+		}
+
+		.kbd-hint kbd {
+			display: inline-block;
+			padding: 1px 5px;
+			border-radius: 4px;
+			background: var(--ui-panel);
+			border: 1px solid var(--ui-border-strong);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 10.5px;
+			color: #cfd4e2;
+		}
+
+		/* Bottom Export Bar */
+		.export-bar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+			padding: 12px 20px;
+			border-top: 1px solid var(--ui-border);
+			background: rgba(14, 16, 23, 0.8);
+			backdrop-filter: blur(12px);
+		}
+
+		.export-group {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+
+		.export-note {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+		}
+
+		/* Right Tuning Panel */
+		.inspector {
+			border-left: 1px solid var(--ui-border);
+			background: var(--ui-panel);
+			display: flex;
+			flex-direction: column;
+			max-block-size: 100dvh;
+			overflow-y: auto;
+			scrollbar-width: thin;
+			scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+		}
+
+		.inspector-head {
+			position: sticky;
+			top: 0;
+			z-index: 4;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			padding: 12px 16px;
+			background: rgba(14, 16, 23, 0.92);
+			backdrop-filter: blur(10px);
+			border-bottom: 1px solid var(--ui-border);
+		}
+
+		.inspector-head h2 {
+			margin: 0;
+			font-size: 13px;
+			font-weight: 650;
+		}
+
+		.inspector-head span {
+			font-size: 11px;
+			color: var(--ui-muted);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+		}
+
+		.panel-section {
+			padding: 14px 16px;
+			border-bottom: 1px solid var(--ui-border);
+			display: grid;
+			gap: 11px;
+		}
+
+		.section-title {
+			font-size: 12px;
+			font-weight: 600;
+			color: #dde1ec;
+			display: flex;
+			align-items: center;
+			gap: 7px;
+		}
+
+		.section-dot {
+			inline-size: 8px;
+			block-size: 8px;
+			border-radius: 50%;
+			flex-shrink: 0;
+		}
+
+		.ctrl-row {
+			display: grid;
+			grid-template-columns: 78px minmax(0, 1fr) 62px;
+			align-items: center;
+			gap: 8px;
+		}
+
+		.ctrl-label {
+			font-size: 12px;
+			color: var(--ui-muted);
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		input[type="range"] {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 100%;
+			block-size: 18px;
+			background: transparent;
+			cursor: pointer;
+			margin: 0;
+		}
+
+		input[type="range"]::-webkit-slider-runnable-track {
+			block-size: 4px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.14);
+		}
+
+		input[type="range"]::-webkit-slider-thumb {
+			-webkit-appearance: none;
+			appearance: none;
+			inline-size: 13px;
+			block-size: 13px;
+			margin-top: -4.5px;
+			border-radius: 50%;
+			background: #eceef4;
+			border: 2px solid #0b0c11;
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+			transition: transform 100ms ease, background 120ms ease;
+		}
+
+		input[type="range"]:hover::-webkit-slider-thumb {
+			background: var(--ui-accent-2);
+			transform: scale(1.08);
+		}
+
+		input[type="range"]::-moz-range-track {
+			block-size: 4px;
+			border-radius: 999px;
+			background: rgba(255, 255, 255, 0.14);
+		}
+
+		input[type="range"]::-moz-range-thumb {
+			inline-size: 13px;
+			block-size: 13px;
+			border-radius: 50%;
+			background: #eceef4;
+			border: 2px solid #0b0c11;
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+		}
+
+		.num-input {
+			inline-size: 100%;
+			padding: 4px 6px;
+			border-radius: 6px;
+			border: 1px solid var(--ui-border);
+			background: var(--ui-input);
+			color: var(--ui-text);
+			font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+			font-size: 11.5px;
+			text-align: right;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.switch-row {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 10px;
+			cursor: pointer;
+			user-select: none;
+			font-size: 12px;
+			color: #cfd4e2;
+		}
+
+		.switch-row input[type="checkbox"] {
+			accent-color: var(--ui-accent);
+			inline-size: 15px;
+			block-size: 15px;
+			cursor: pointer;
+		}
+
+		.note-box {
+			font-size: 11.5px;
+			color: var(--ui-muted);
+			padding: 9px 11px;
+			border-radius: 8px;
+			background: rgba(255, 255, 255, 0.03);
+			border: 1px dashed var(--ui-border);
+			line-height: 1.5;
+		}
+
+		/* Toast */
+		.toast {
+			position: fixed;
+			left: 50%;
+			bottom: 24px;
+			transform: translateX(-50%) translateY(14px);
+			padding: 8px 16px;
+			border-radius: 999px;
+			background: #1b2030;
+			border: 1px solid rgba(255, 255, 255, 0.18);
+			color: #f4f6fb;
+			font-size: 12.5px;
+			box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+			opacity: 0;
+			pointer-events: none;
+			transition: opacity 180ms ease, transform 180ms ease;
+			z-index: 999;
+		}
+
+		.toast.show {
+			opacity: 1;
+			transform: translateX(-50%) translateY(0);
+		}
+
+		@media (max-width: 900px) {
+			.app {
+				grid-template-columns: 1fr;
+			}
+			.inspector {
+				border-left: 0;
+				border-top: 1px solid var(--ui-border);
+				max-block-size: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<div class="app">
+		<!-- Left Stage -->
+		<div class="stage-col">
+			<header class="topbar">
+				<div class="brand">
+					<div class="brand-badge" aria-hidden="true">
+						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="28" height="28">
+							<defs>
+								<clipPath id="badge-clip">
+									<ellipse cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" />
+								</clipPath>
+							</defs>
+							<rect width="1000" height="1000" fill="#0b0c11" />
+							<g fill="none" stroke="#cbcfd6" stroke-width="26" stroke-linecap="butt" stroke-linejoin="miter">
+								<path d="M 200.75 324.5 L 200.75 200.75 L 324.5 200.75" />
+								<path d="M 675.5 200.75 L 799.25 200.75 L 799.25 324.5" />
+								<path d="M 200.75 675.5 L 200.75 799.25 L 324.5 799.25" />
+								<path d="M 675.5 799.25 L 799.25 799.25 L 799.25 675.5" />
+							</g>
+							<ellipse cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+							<ellipse cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+							<g clip-path="url(#badge-clip)">
+								<ellipse cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" />
+							</g>
+						</svg>
+					</div>
+					<div>
+						<h1>SplatSafe 短时对焦加载动画</h1>
+						<div class="brand-sub">相机自动对焦（AF Lock） · 框体弹性收缩 + 椭球瞬时合焦</div>
+					</div>
+				</div>
+
+				<div class="top-actions">
+					<button type="button" class="btn btn-ghost" id="resetBtn">重置参数</button>
+				</div>
+			</header>
+
+			<main class="stage-main">
+				<div class="preview-wrap">
+					<div
+						class="preview-card size-lg"
+						id="previewCard"
+						role="button"
+						tabindex="0"
+						aria-label="点击重播对焦动画"
+						title="点击重播对焦动画（Space）"
+					>
+						<svg
+							id="loaderSvg"
+							xmlns="http://www.w3.org/2000/svg"
+							viewBox="0 0 1000 1000"
+							role="img"
+							aria-label="SplatSafe 对焦加载动画预览"
+						>
+							<defs>
+								<clipPath id="big-splat-clip">
+									<ellipse id="clipBigEllipse" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" />
+								</clipPath>
+								<filter id="splat-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+									<feGaussianBlur id="splatBlurNode" stdDeviation="0" />
+								</filter>
+							</defs>
+
+							<rect width="1000" height="1000" fill="#0b0c11" />
+
+							<g id="splatsGroup" style="isolation: isolate;">
+								<ellipse id="bigEllipse" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+								<ellipse id="smallEllipse" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+								<g clip-path="url(#big-splat-clip)">
+									<ellipse id="overlapEllipse" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" />
+								</g>
+							</g>
+
+							<g id="bracketsGroup" fill="none" stroke="#cbcfd6" stroke-width="5.5" stroke-linecap="butt" stroke-linejoin="miter">
+								<g id="bracketTL">
+									<path d="M 200.75 324.5 L 200.75 200.75 L 324.5 200.75" />
+								</g>
+								<g id="bracketTR">
+									<path d="M 675.5 200.75 L 799.25 200.75 L 799.25 324.5" />
+								</g>
+								<g id="bracketBL">
+									<path d="M 200.75 675.5 L 200.75 799.25 L 324.5 799.25" />
+								</g>
+								<g id="bracketBR">
+									<path d="M 675.5 799.25 L 799.25 799.25 L 799.25 675.5" />
+								</g>
+							</g>
+						</svg>
+					</div>
+
+					<div class="af-caption hidden" id="afCaption" aria-live="polite">
+						<span class="af-dot" aria-hidden="true"></span>
+						<span id="afCaptionText">AF · FOCUSING</span>
+					</div>
+				</div>
+
+				<div class="phase-wrap" aria-hidden="true">
+					<div class="phase-track">
+						<div class="phase-fill" id="phaseFill"></div>
+					</div>
+					<div class="phase-meta">
+						<span id="phaseLabel">u = 0.00</span>
+						<span id="blurReadout">blur 0.0</span>
+					</div>
+				</div>
+
+				<div class="quick-bar">
+					<button type="button" class="btn btn-primary" id="replayBtn">↻ 重播对焦 (Space)</button>
+
+					<div class="segmented" role="group" aria-label="播放模式">
+						<button type="button" class="seg-btn" data-play="once" aria-pressed="true">单次合焦</button>
+						<button type="button" class="seg-btn" data-play="loop" aria-pressed="false">循环加载</button>
+					</div>
+
+					<div class="segmented" role="group" aria-label="尺寸预设">
+						<button type="button" class="seg-btn" data-size="lg" aria-pressed="true">大 360px</button>
+						<button type="button" class="seg-btn" data-size="md" aria-pressed="false">中 160px</button>
+						<button type="button" class="seg-btn" data-size="sm" aria-pressed="false">小 72px</button>
+					</div>
+				</div>
+
+				<div class="kbd-hint">
+					点击画布或按 <kbd>Space</kbd> 随时重播合焦动画
+				</div>
+			</main>
+
+			<footer class="export-bar">
+				<div class="export-group">
+					<button type="button" class="btn btn-primary" id="copyCodeBtn">复制独立 HTML 代码</button>
+					<button type="button" class="btn" id="downloadHtmlBtn">下载独立 HTML</button>
+				</div>
+				<div class="export-note">导出文件包含当前参数、纯净 SVG 与零依赖 JS</div>
+			</footer>
+		</div>
+
+		<!-- Right Tuning Panel -->
+		<aside class="inspector" aria-label="动画参数调节面板">
+			<div class="inspector-head">
+				<h2>对焦参数调节</h2>
+				<span>AF Lock</span>
+			</div>
+
+			<section class="panel-section">
+				<div class="section-title">
+					<span class="section-dot" style="background: #cbcfd6;"></span>
+					<span>节奏与时间</span>
+				</div>
+				<div id="timingControls" style="display: grid; gap: 10px;"></div>
+			</section>
+
+			<section class="panel-section">
+				<div class="section-title">
+					<span class="section-dot" style="background: #e5e9f0;"></span>
+					<span>对焦框体（四角平移）</span>
+				</div>
+				<div id="bracketControls" style="display: grid; gap: 10px;"></div>
+			</section>
+
+			<section class="panel-section">
+				<div class="section-title">
+					<span class="section-dot" style="background: linear-gradient(135deg, #ff561f 50%, #feab3e 50%);"></span>
+					<span>内部橙色椭球</span>
+				</div>
+				<div id="splatControls" style="display: grid; gap: 10px;"></div>
+			</section>
+
+			<section class="panel-section">
+				<div class="section-title">
+					<span class="section-dot" style="background: #6ee7b7;"></span>
+					<span>合焦细节反馈</span>
+				</div>
+				<label class="switch-row">
+					<span>合焦微闪光（框体瞬时提亮）</span>
+					<input type="checkbox" id="toggleFlash" checked />
+				</label>
+				<label class="switch-row">
+					<span>显示对焦状态字（AF · LOCKED）</span>
+					<input type="checkbox" id="toggleCaption" />
+				</label>
+				<div class="note-box">
+					模糊滤镜统一挂载在 <code>#splatsGroup</code> 上，避免失焦时两颗椭圆的交叠裁切处出现生硬接缝；当 <code>blur ≤ 0.05</code> 时自动卸下滤镜，锁定态保持 100% 锐利矢量边缘。
+				</div>
+			</section>
+		</aside>
+	</div>
+
+	<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+	<script>
+		(() => {
+			"use strict";
+
+			// Exact pixel-fitted SplatSafe icon geometry
+			const ICON = {
+				bg: "#0b0c11",
+				bracketStroke: [203, 207, 214], // #cbcfd6
+				strokeWidth: 5.5,
+				big: { cx: 522.3, cy: 479.7, rx: 213, ry: 136, angle: 45, fill: "#ff561f" },
+				small: { cx: 427.8, cy: 574.5, rx: 129.5, ry: 83, angle: 45, fill: "#fe8737" },
+				overlapFill: "#feab3e",
+			};
+
+			const DEFAULTS = {
+				preBlurMs: 650,
+				bracketDuration: 500,
+				holdMs: 700,
+				initSpread: 72,
+				contractDepth: 28,
+				bounce: 0.62,
+				initBlur: 30,
+				breathScale: 1.08,
+				drift: 8,
+				afFlash: true,
+				showCaption: false,
+			};
+
+			const RELEASE_MS = 320;
+
+			const state = { ...DEFAULTS };
+			let playMode = "once"; // 'once' | 'loop'
+			let rafId = 0;
+			let startTime = 0;
+			let toastTimer = null;
+
+			const $ = (id) => document.getElementById(id);
+			const previewCard = $("previewCard");
+			const splatsGroup = $("splatsGroup");
+			const splatBlurNode = $("splatBlurNode");
+			const bigEllipse = $("bigEllipse");
+			const clipBigEllipse = $("clipBigEllipse");
+			const smallEllipse = $("smallEllipse");
+			const overlapEllipse = $("overlapEllipse");
+
+			const bracketsGroup = $("bracketsGroup");
+			const bracketTL = $("bracketTL");
+			const bracketTR = $("bracketTR");
+			const bracketBL = $("bracketBL");
+			const bracketBR = $("bracketBR");
+
+			const afCaption = $("afCaption");
+			const afCaptionText = $("afCaptionText");
+			const phaseFill = $("phaseFill");
+			const phaseLabel = $("phaseLabel");
+			const blurReadout = $("blurReadout");
+			const toastEl = $("toast");
+
+			// Math helpers
+			const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
+			const smoothstep = (e0, e1, x) => {
+				const t = clamp((x - e0) / (e1 - e0), 0, 1);
+				return t * t * (3 - 2 * t);
+			};
+			const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+			const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+			function fmt(n) {
+				const r = Math.round(n * 100) / 100;
+				return Number.isInteger(r) ? String(r) : String(r);
+			}
+
+			function showToast(msg) {
+				toastEl.textContent = msg;
+				toastEl.classList.add("show");
+				clearTimeout(toastTimer);
+				toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2000);
+			}
+
+			function setEllipse(el, cx, cy, rx, ry, angle) {
+				el.setAttribute("cx", fmt(cx));
+				el.setAttribute("cy", fmt(cy));
+				el.setAttribute("rx", fmt(rx));
+				el.setAttribute("ry", fmt(ry));
+				el.setAttribute("transform", `rotate(${fmt(angle)} ${fmt(cx)} ${fmt(cy)})`);
+			}
+
+			function applyFrame(elapsedMs, phaseName) {
+				const pre = state.preBlurMs;
+				const bDur = state.bracketDuration;
+				const total = Math.max(1, pre + bDur);
+				const t = clamp(elapsedMs, 0, total);
+				const u = t / total;
+
+				// 1. Viewfinder brackets: hidden during pre-blur, then exact original 850ms snappy curve
+				let d = state.initSpread;
+				let bOpacity = 0;
+				let strokeColor = "#cbcfd6";
+
+				if (t > pre) {
+					const bu = clamp((t - pre) / bDur, 0, 1);
+					bOpacity = smoothstep(0, 0.14, bu);
+
+					if (bu <= 0.36) {
+						const k = easeOutCubic(clamp(bu / 0.36, 0, 1));
+						d = state.initSpread + (-state.contractDepth - state.initSpread) * k;
+					} else {
+						const p = (bu - 0.36) / 0.64;
+						const damping = 6.9 - state.bounce * 5.0; // bounce 0.62 -> damping 3.8
+						const omega = Math.PI * 2.2;
+						const taper = 1 - smoothstep(0.86, 1.0, p);
+						d = -state.contractDepth * Math.exp(-damping * p) * Math.cos(omega * p) * taper;
+					}
+
+					// AF Lock flash on exact original window
+					if (state.afFlash && bu >= 0.34 && bu <= 0.56) {
+						const mix = Math.sin((Math.PI * (bu - 0.34)) / 0.22) * 0.65;
+						const r = Math.round(ICON.bracketStroke[0] + (255 - ICON.bracketStroke[0]) * mix);
+						const g = Math.round(ICON.bracketStroke[1] + (255 - ICON.bracketStroke[1]) * mix);
+						const b = Math.round(ICON.bracketStroke[2] + (255 - ICON.bracketStroke[2]) * mix);
+						strokeColor = `rgb(${r}, ${g}, ${b})`;
+					}
+				}
+
+				bracketsGroup.setAttribute("opacity", fmt(bOpacity));
+				bracketTL.setAttribute("transform", `translate(${fmt(-d)} ${fmt(-d)})`);
+				bracketTR.setAttribute("transform", `translate(${fmt(d)} ${fmt(-d)})`);
+				bracketBL.setAttribute("transform", `translate(${fmt(-d)} ${fmt(d)})`);
+				bracketBR.setAttribute("transform", `translate(${fmt(d)} ${fmt(d)})`);
+				bracketsGroup.setAttribute("stroke", strokeColor);
+
+				// 2. Inner orange ellipses: extended blur lead-in -> crisp snap right at bu = 0.46
+				const focusEnd = pre + bDur * 0.46;
+				const holdEnd = pre * 0.72;
+				let blur = 0;
+				if (pre > 0 && t <= holdEnd) {
+					blur = state.initBlur * (1 - 0.08 * (t / holdEnd));
+				} else if (t < focusEnd) {
+					const k = (t - holdEnd) / Math.max(1, focusEnd - holdEnd);
+					blur = state.initBlur * (pre > 0 ? 0.92 : 1.0) * Math.pow(1 - easeInOutCubic(k), 1.45);
+				}
+				if (blur <= 0.05) {
+					blur = 0;
+					splatsGroup.removeAttribute("filter");
+				} else {
+					splatBlurNode.setAttribute("stdDeviation", fmt(blur));
+					splatsGroup.setAttribute("filter", "url(#splat-blur)");
+				}
+
+				const pullEnd = pre + bDur * 0.4;
+				const settleEnd = pre + bDur * 0.85;
+				const undershoot = 1 - (state.breathScale - 1) * 0.18;
+				let scale = 1;
+				if (t <= pullEnd) {
+					scale = state.breathScale + (undershoot - state.breathScale) * easeInOutCubic(t / Math.max(1, pullEnd));
+				} else if (t <= settleEnd) {
+					scale = undershoot + (1 - undershoot) * easeOutCubic((t - pullEnd) / Math.max(1, settleEnd - pullEnd));
+				} else {
+					scale = 1;
+				}
+
+				const sOpacity = 0.78 + 0.22 * smoothstep(0, Math.max(1, pre + bDur * 0.3), t);
+				splatsGroup.setAttribute("opacity", fmt(sOpacity));
+				if (Math.abs(scale - 1) < 0.0005) {
+					splatsGroup.removeAttribute("transform");
+				} else {
+					splatsGroup.setAttribute(
+						"transform",
+						`translate(500 500) scale(${scale.toFixed(4)}) translate(-500 -500)`,
+					);
+				}
+
+				// Micro-settle drift (sync clipPath ellipse with big ellipse every frame)
+				const kDrift = easeInOutCubic(clamp(t / Math.max(1, focusEnd), 0, 1));
+				const off = state.drift * (1 - kDrift);
+				const bx = ICON.big.cx + off;
+				const by = ICON.big.cy - off;
+				const sx = ICON.small.cx - off;
+				const sy = ICON.small.cy + off;
+
+				setEllipse(bigEllipse, bx, by, ICON.big.rx, ICON.big.ry, ICON.big.angle);
+				setEllipse(clipBigEllipse, bx, by, ICON.big.rx, ICON.big.ry, ICON.big.angle);
+				setEllipse(smallEllipse, sx, sy, ICON.small.rx, ICON.small.ry, ICON.small.angle);
+				setEllipse(overlapEllipse, sx, sy, ICON.small.rx, ICON.small.ry, ICON.small.angle);
+
+				// Status caption & progress meta
+				const isLocked = phaseName === "lock" || (phaseName === "focus" && t >= pre + bDur * 0.42);
+				afCaption.classList.toggle("locked", isLocked);
+				if (phaseName === "release") {
+					afCaptionText.textContent = "AF · RELEASING";
+				} else if (isLocked) {
+					afCaptionText.textContent = "AF · LOCKED";
+				} else {
+					afCaptionText.textContent = "AF · FOCUSING";
+				}
+
+				phaseFill.style.inlineSize = `${(u * 100).toFixed(1)}%`;
+				phaseLabel.textContent = `${Math.round(t)} / ${Math.round(total)} ms`;
+				blurReadout.textContent = `blur ${blur <= 0.05 ? "0.0" : blur.toFixed(1)}`;
+			}
+
+			function stopLoop() {
+				if (rafId) {
+					cancelAnimationFrame(rafId);
+					rafId = 0;
+				}
+			}
+
+			function startPlayback() {
+				stopLoop();
+				startTime = performance.now();
+
+				const tick = (now) => {
+					const total = Math.max(1, state.preBlurMs + state.bracketDuration);
+					const elapsed = Math.max(0, now - startTime);
+					if (playMode === "once") {
+						const t = Math.min(total, elapsed);
+						applyFrame(t, elapsed >= total ? "lock" : "focus");
+						if (elapsed < total) {
+							rafId = requestAnimationFrame(tick);
+						} else {
+							rafId = 0;
+						}
+					} else {
+						const cycle = total + state.holdMs + RELEASE_MS;
+						const t = elapsed % cycle;
+						if (t < total) {
+							applyFrame(t, "focus");
+						} else if (t < total + state.holdMs) {
+							applyFrame(total, "lock");
+						} else {
+							const r = (t - total - state.holdMs) / RELEASE_MS;
+							applyFrame(total * (1 - easeInOutCubic(r)), "release");
+						}
+						rafId = requestAnimationFrame(tick);
+					}
+				};
+
+				rafId = requestAnimationFrame(tick);
+			}
+
+			// Build tuning controls declaratively
+			const CONTROL_GROUPS = {
+				timingControls: [
+					{ key: "preBlurMs", label: "先期模糊 ms", min: 0, max: 2000, step: 25 },
+					{ key: "bracketDuration", label: "对焦框 ms", min: 250, max: 1600, step: 10 },
+					{ key: "holdMs", label: "循环停顿 ms", min: 200, max: 2200, step: 50 },
+				],
+				bracketControls: [
+					{ key: "initSpread", label: "初始展开", min: 20, max: 120, step: 1 },
+					{ key: "contractDepth", label: "收缩过冲", min: 0, max: 60, step: 1 },
+					{ key: "bounce", label: "回弹弹性", min: 0.1, max: 1.0, step: 0.02 },
+				],
+				splatControls: [
+					{ key: "initBlur", label: "初始模糊", min: 6, max: 45, step: 1 },
+					{ key: "breathScale", label: "呼吸缩放", min: 1.0, max: 1.18, step: 0.005 },
+					{ key: "drift", label: "椭球聚拢", min: 0, max: 24, step: 0.5 },
+				],
+			};
+
+			const controlMap = new Map();
+
+			function buildControls() {
+				for (const [containerId, specs] of Object.entries(CONTROL_GROUPS)) {
+					const container = $(containerId);
+					const frag = document.createDocumentFragment();
+					for (const spec of specs) {
+						const row = document.createElement("div");
+						row.className = "ctrl-row";
+
+						const label = document.createElement("label");
+						label.className = "ctrl-label";
+						label.textContent = spec.label;
+						const numId = `inp-${spec.key}`;
+						label.setAttribute("for", numId);
+
+						const range = document.createElement("input");
+						range.type = "range";
+						range.min = String(spec.min);
+						range.max = String(spec.max);
+						range.step = String(spec.step);
+						range.setAttribute("aria-label", spec.label);
+
+						const num = document.createElement("input");
+						num.type = "number";
+						num.id = numId;
+						num.className = "num-input";
+						num.min = String(spec.min);
+						num.max = String(spec.max);
+						num.step = String(spec.step);
+
+						const applyValue = (raw, triggerReplay) => {
+							const parsed = parseFloat(raw);
+							if (Number.isNaN(parsed)) return;
+							state[spec.key] = clamp(parsed, spec.min, spec.max);
+							syncControls();
+							if (triggerReplay && playMode === "once") {
+								startPlayback();
+							}
+						};
+
+						range.addEventListener("input", () => applyValue(range.value, false));
+						range.addEventListener("change", () => applyValue(range.value, true));
+						num.addEventListener("input", () => applyValue(num.value, false));
+						num.addEventListener("change", () => applyValue(num.value, true));
+
+						row.append(label, range, num);
+						frag.appendChild(row);
+						controlMap.set(spec.key, { range, num });
+					}
+					container.appendChild(frag);
+				}
+			}
+
+			function syncControls() {
+				for (const [key, { range, num }] of controlMap.entries()) {
+					const val = state[key];
+					if (document.activeElement !== range) range.value = String(val);
+					if (document.activeElement !== num) num.value = String(val);
+				}
+				$("toggleFlash").checked = state.afFlash;
+				$("toggleCaption").checked = state.showCaption;
+				afCaption.classList.toggle("hidden", !state.showCaption);
+			}
+
+			function bindEvents() {
+				$("replayBtn").addEventListener("click", () => startPlayback());
+				previewCard.addEventListener("click", () => startPlayback());
+				previewCard.addEventListener("keydown", (e) => {
+					if (e.key === "Enter" || e.key === " ") {
+						e.preventDefault();
+						startPlayback();
+					}
+				});
+
+				window.addEventListener("keydown", (e) => {
+					if (e.code !== "Space") return;
+					const tag = document.activeElement?.tagName;
+					if (tag === "INPUT" || tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA") return;
+					e.preventDefault();
+					startPlayback();
+				});
+
+				document.querySelectorAll(".seg-btn[data-play]").forEach((btn) => {
+					btn.addEventListener("click", () => {
+						playMode = btn.dataset.play;
+						document.querySelectorAll(".seg-btn[data-play]").forEach((b) => {
+							b.setAttribute("aria-pressed", String(b === btn));
+						});
+						startPlayback();
+					});
+				});
+
+				document.querySelectorAll(".seg-btn[data-size]").forEach((btn) => {
+					btn.addEventListener("click", () => {
+						const sz = btn.dataset.size;
+						previewCard.classList.remove("size-lg", "size-md", "size-sm");
+						previewCard.classList.add(`size-${sz}`);
+						document.querySelectorAll(".seg-btn[data-size]").forEach((b) => {
+							b.setAttribute("aria-pressed", String(b === btn));
+						});
+					});
+				});
+
+				$("toggleFlash").addEventListener("change", (e) => {
+					state.afFlash = e.target.checked;
+					startPlayback();
+				});
+
+				$("toggleCaption").addEventListener("change", (e) => {
+					state.showCaption = e.target.checked;
+					syncControls();
+				});
+
+				$("resetBtn").addEventListener("click", () => {
+					Object.assign(state, DEFAULTS);
+					syncControls();
+					startPlayback();
+					showToast("已恢复默认对焦参数");
+				});
+
+				$("copyCodeBtn").addEventListener("click", () => copyText(buildExportHtml(), "已复制独立 HTML 加载动画代码"));
+				$("downloadHtmlBtn").addEventListener("click", () => {
+					const blob = new Blob([buildExportHtml()], { type: "text/html;charset=utf-8" });
+					const url = URL.createObjectURL(blob);
+					const a = document.createElement("a");
+					a.href = url;
+					a.download = "splatsafe-loader-short.html";
+					document.body.appendChild(a);
+					a.click();
+					a.remove();
+					setTimeout(() => URL.revokeObjectURL(url), 1000);
+					showToast("已下载 splatsafe-loader-short.html");
+				});
+			}
+
+			async function copyText(text, msg) {
+				try {
+					await navigator.clipboard.writeText(text);
+					showToast(msg);
+				} catch {
+					const ta = document.createElement("textarea");
+					ta.value = text;
+					ta.style.position = "fixed";
+					ta.style.opacity = "0";
+					document.body.appendChild(ta);
+					ta.select();
+					document.execCommand("copy");
+					ta.remove();
+					showToast(msg);
+				}
+			}
+
+			function buildExportHtml() {
+				const cfg = {
+					preBlurMs: state.preBlurMs,
+					bracketDuration: state.bracketDuration,
+					holdMs: state.holdMs,
+					initSpread: state.initSpread,
+					contractDepth: state.contractDepth,
+					bounce: state.bounce,
+					initBlur: state.initBlur,
+					breathScale: state.breathScale,
+					drift: state.drift,
+					afFlash: state.afFlash,
+					showCaption: state.showCaption,
+					mode: playMode,
+				};
+				const captionHtml = state.showCaption
+					? `\n    <div class="ss-af-cap" id="ssAfCap"><i></i><span>AF · FOCUSING</span></div>`
+					: "";
+				return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SplatSafe Loader</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #0b0c11; display: grid; place-items: center; }
+    .ss-loader { display: flex; flex-direction: column; align-items: center; gap: 14px; cursor: pointer; }
+    .ss-loader svg { width: min(260px, 60vw); height: auto; display: block; }
+    .ss-af-cap { display: inline-flex; align-items: center; gap: 7px; font: 11px/1 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .16em; color: #8b90a0; }
+    .ss-af-cap i { width: 6px; height: 6px; border-radius: 50%; background: #ff6a2b; transition: background .18s ease, box-shadow .18s ease; }
+    .ss-af-cap.locked { color: #e6eaf2; }
+    .ss-af-cap.locked i { background: #6ee7b7; box-shadow: 0 0 10px rgba(110,231,183,.7); }
+  </style>
+</head>
+<body>
+  <div class="ss-loader" id="ssLoader" title="点击重播对焦">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" aria-label="SplatSafe loading">
+      <defs>
+        <clipPath id="ss-big-clip">
+          <ellipse id="ssClipBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" />
+        </clipPath>
+        <filter id="ss-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+          <feGaussianBlur id="ssBlurNode" stdDeviation="0" />
+        </filter>
+      </defs>
+      <rect width="1000" height="1000" fill="#0b0c11" />
+      <g id="ssSplats" style="isolation:isolate">
+        <ellipse id="ssBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+        <ellipse id="ssSmall" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+        <g clip-path="url(#ss-big-clip)">
+          <ellipse id="ssOverlap" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" />
+        </g>
+      </g>
+      <g id="ssBrackets" fill="none" stroke="#cbcfd6" stroke-width="5.5" stroke-linecap="butt" stroke-linejoin="miter">
+        <g id="ssTL"><path d="M 200.75 324.5 L 200.75 200.75 L 324.5 200.75" /></g>
+        <g id="ssTR"><path d="M 675.5 200.75 L 799.25 200.75 L 799.25 324.5" /></g>
+        <g id="ssBL"><path d="M 200.75 675.5 L 200.75 799.25 L 324.5 799.25" /></g>
+        <g id="ssBR"><path d="M 675.5 799.25 L 799.25 799.25 L 799.25 675.5" /></g>
+      </g>
+    </svg>${captionHtml}
+  </div>
+  <script>
+    (() => {
+      const C = ${JSON.stringify(cfg)};
+      const $ = (id) => document.getElementById(id);
+      const splats = $("ssSplats"), blurNode = $("ssBlurNode");
+      const big = $("ssBig"), clipBig = $("ssClipBig"), small = $("ssSmall"), ov = $("ssOverlap");
+      const brk = $("ssBrackets"), tl = $("ssTL"), tr = $("ssTR"), bl = $("ssBL"), br = $("ssBR");
+      const cap = $("ssAfCap"), capText = cap ? cap.querySelector("span") : null;
+      const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+      const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+      const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+      const setE = (el, cx, cy, rx, ry) => {
+        el.setAttribute("cx", cx.toFixed(2)); el.setAttribute("cy", cy.toFixed(2));
+        el.setAttribute("rx", rx); el.setAttribute("ry", ry);
+        el.setAttribute("transform", "rotate(45 " + cx.toFixed(2) + " " + cy.toFixed(2) + ")");
+      };
+      function frame(elapsedMs, phase) {
+        const pre = C.preBlurMs, bDur = C.bracketDuration, total = Math.max(1, pre + bDur);
+        const t = clamp(elapsedMs, 0, total);
+        let d = C.initSpread, bOp = 0, sCol = "#cbcfd6";
+        if (t > pre) {
+          const bu = clamp((t - pre) / bDur, 0, 1);
+          bOp = smooth(0, 0.14, bu);
+          if (bu <= 0.36) d = C.initSpread + (-C.contractDepth - C.initSpread) * easeOut(bu / 0.36);
+          else {
+            const p = (bu - 0.36) / 0.64;
+            d = -C.contractDepth * Math.exp(-(6.9 - C.bounce * 5.0) * p) * Math.cos(Math.PI * 2.2 * p) * (1 - smooth(0.86, 1, p));
+          }
+          if (C.afFlash && bu >= 0.34 && bu <= 0.56) {
+            const m = Math.sin(Math.PI * (bu - 0.34) / 0.22) * 0.65;
+            sCol = "rgb(" + Math.round(203 + 52 * m) + "," + Math.round(207 + 48 * m) + "," + Math.round(214 + 41 * m) + ")";
+          }
+        }
+        brk.setAttribute("opacity", bOp.toFixed(3));
+        tl.setAttribute("transform", "translate(" + (-d).toFixed(2) + " " + (-d).toFixed(2) + ")");
+        tr.setAttribute("transform", "translate(" + d.toFixed(2) + " " + (-d).toFixed(2) + ")");
+        bl.setAttribute("transform", "translate(" + (-d).toFixed(2) + " " + d.toFixed(2) + ")");
+        br.setAttribute("transform", "translate(" + d.toFixed(2) + " " + d.toFixed(2) + ")");
+        brk.setAttribute("stroke", sCol);
+        const focusEnd = pre + bDur * 0.46, holdEnd = pre * 0.72;
+        let blur = 0;
+        if (pre > 0 && t <= holdEnd) blur = C.initBlur * (1 - 0.08 * (t / holdEnd));
+        else if (t < focusEnd) blur = C.initBlur * (pre > 0 ? 0.92 : 1) * Math.pow(1 - easeInOut((t - holdEnd) / Math.max(1, focusEnd - holdEnd)), 1.45);
+        if (blur <= 0.05) splats.removeAttribute("filter");
+        else { blurNode.setAttribute("stdDeviation", blur.toFixed(2)); splats.setAttribute("filter", "url(#ss-blur)"); }
+        const pullEnd = pre + bDur * 0.40, settleEnd = pre + bDur * 0.85, under = 1 - (C.breathScale - 1) * 0.18;
+        const sc = t <= pullEnd ? C.breathScale + (under - C.breathScale) * easeInOut(t / Math.max(1, pullEnd)) : t <= settleEnd ? under + (1 - under) * easeOut((t - pullEnd) / Math.max(1, settleEnd - pullEnd)) : 1;
+        splats.setAttribute("opacity", (0.78 + 0.22 * smooth(0, Math.max(1, pre + bDur * 0.30), t)).toFixed(3));
+        if (Math.abs(sc - 1) < 0.0005) splats.removeAttribute("transform");
+        else splats.setAttribute("transform", "translate(500 500) scale(" + sc.toFixed(4) + ") translate(-500 -500)");
+        const off = C.drift * (1 - easeInOut(clamp(t / Math.max(1, focusEnd), 0, 1)));
+        setE(big, 522.3 + off, 479.7 - off, 213, 136);
+        setE(clipBig, 522.3 + off, 479.7 - off, 213, 136);
+        setE(small, 427.8 - off, 574.5 + off, 129.5, 83);
+        setE(ov, 427.8 - off, 574.5 + off, 129.5, 83);
+        if (cap && capText) {
+          const locked = phase === "lock" || (phase === "focus" && t >= pre + bDur * 0.42);
+          cap.classList.toggle("locked", locked);
+          capText.textContent = phase === "release" ? "AF · RELEASING" : locked ? "AF · LOCKED" : "AF · FOCUSING";
+        }
+      }
+      let raf = 0, t0 = 0;
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      function play() {
+        cancelAnimationFrame(raf);
+        const total = Math.max(1, C.preBlurMs + C.bracketDuration);
+        if (reduced) { frame(total, "lock"); return; }
+        t0 = performance.now();
+        const loop = (now) => {
+          const el = Math.max(0, now - t0);
+          if (C.mode === "once") {
+            frame(Math.min(total, el), el >= total ? "lock" : "focus");
+            if (el < total) raf = requestAnimationFrame(loop);
+          } else {
+            const cyc = total + C.holdMs + 320, t = el % cyc;
+            if (t < total) frame(t, "focus");
+            else if (t < total + C.holdMs) frame(total, "lock");
+            else frame(total * (1 - easeInOut((t - total - C.holdMs) / 320)), "release");
+            raf = requestAnimationFrame(loop);
+          }
+        };
+        raf = requestAnimationFrame(loop);
+      }
+      $("ssLoader").addEventListener("click", play);
+      play();
+    })();
+  <\/script>
+</body>
+</html>`;
+			}
+
+			// Init
+			buildControls();
+			syncControls();
+			bindEvents();
+			startPlayback();
+		})();
+	</script>
+</body>
+</html>

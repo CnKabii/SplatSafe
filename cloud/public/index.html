@@ -1,461 +1,263 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 	<meta charset="utf-8" />
-	<meta name="viewport" content="width=device-width,initial-scale=1" />
-	<link rel="icon" href="data:," />
-	<title>SplatSafe · 云端链路验证台</title>
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+	<meta name="theme-color" content="#07080c" />
+	<title>SplatSafe — 3D Gaussian Fire Safety</title>
+	<meta name="description" content="Smartphone room capture reconstructed as 3D Gaussian Splats for semantic indoor fire hazard review." />
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Cellipse cx='522.3' cy='479.7' rx='213' ry='136' transform='rotate(45 522.3 479.7)'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect width='1000' height='1000' rx='180' fill='%230b0c11'/%3E%3Cg fill='none' stroke='%23cbcfd6' stroke-width='32'%3E%3Cpath d='M200.75 340V200.75H340M660 200.75H799.25V340M200.75 660V799.25H340M660 799.25H799.25V660'/%3E%3C/g%3E%3Cellipse cx='522.3' cy='479.7' rx='213' ry='136' transform='rotate(45 522.3 479.7)' fill='%23ff561f'/%3E%3Cellipse cx='427.8' cy='574.5' rx='129.5' ry='83' transform='rotate(45 427.8 574.5)' fill='%23fe8737'/%3E%3Cg clip-path='url(%23c)'%3E%3Cellipse cx='427.8' cy='574.5' rx='129.5' ry='83' transform='rotate(45 427.8 574.5)' fill='%23feab3e'/%3E%3C/g%3E%3C/svg%3E" />
+
+	<!-- Critical font preloads (always crossorigin for woff2) -->
+	<link rel="preload" href="./assets/fonts/space-grotesk-normal-700.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="preload" href="./assets/fonts/instrument-serif-italic-400.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="preload" href="./assets/fonts/ibm-plex-mono-normal-400.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="stylesheet" href="./assets/fonts/fonts.css" />
+
+	<!-- Inline critical preloader CSS so frame 0 paints obsidian with zero FOUC -->
 	<style>
-		:root {
-			--bg: #0c1215;
-			--panel: #131c21;
-			--panel-2: #182329;
-			--border: rgba(255, 255, 255, 0.12);
-			--text: #eef6f4;
-			--muted: #8ea6a2;
-			--accent: #a9f7ce;
-			--accent-ink: #0b2921;
-			--warn: #f8d27a;
-			--err: #ff8e8e;
-			--info: #89c8ff;
+		html, body { margin: 0; background: #07080c; color: #f4f5f8; }
+		#preloader {
+			position: fixed; inset: 0; z-index: 120; background: #0b0c11;
+			display: grid; place-items: center; overflow: hidden;
 		}
-		* { box-sizing: border-box; }
-		body {
-			margin: 0;
-			min-height: 100vh;
-			background:
-				radial-gradient(circle at 12% 0%, rgba(169, 247, 206, 0.10), transparent 40%),
-				radial-gradient(circle at 90% 10%, rgba(137, 200, 255, 0.08), transparent 36%),
-				var(--bg);
-			color: var(--text);
-			font: 14px/1.55 system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+		.pre-inner {
+			display: flex; flex-direction: column; align-items: center;
+			gap: 1.75rem; inline-size: min(340px, 72vw);
 		}
-		.wrap { max-width: 980px; margin: 0 auto; padding: 36px 20px 64px; }
-		header {
-			display: flex; align-items: baseline; justify-content: space-between;
-			gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
-		}
-		h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; }
-		h1 span { color: var(--accent); margin-right: 6px; }
-		.sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
-		.badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
-		.badge {
-			display: inline-flex; align-items: center; gap: 7px;
-			padding: 6px 12px; border-radius: 999px;
-			background: var(--panel); border: 1px solid var(--border);
-			font-size: 12px; color: var(--muted);
-		}
-		.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-		.badge.ok { color: var(--text); }
-		.badge.ok .dot { background: var(--accent); box-shadow: 0 0 8px rgba(169, 247, 206, 0.7); }
-		.badge.warn .dot { background: var(--warn); }
-		.badge.err .dot { background: var(--err); }
-		.card {
-			background: var(--panel);
-			border: 1px solid var(--border);
-			border-radius: 16px;
-			padding: 20px;
-			margin-bottom: 18px;
-		}
-		.card-title { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
-		.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-		input[type="text"] {
-			flex: 1 1 240px;
-			padding: 10px 14px;
-			border-radius: 10px;
-			border: 1px solid var(--border);
-			background: var(--panel-2);
-			color: var(--text);
-			font: inherit;
-			outline: none;
-		}
-		input[type="text"]:focus { border-color: var(--accent); }
-		button {
-			padding: 10px 18px;
-			border: 0; border-radius: 10px;
-			font: inherit; font-weight: 600;
-			cursor: pointer;
-			transition: transform 0.06s ease, opacity 0.15s ease;
-		}
-		button:active { transform: translateY(1px); }
-		button:disabled { opacity: 0.55; cursor: not-allowed; }
-		.btn-primary { background: var(--accent); color: var(--accent-ink); }
-		.btn-ghost {
-			background: transparent; color: var(--text);
-			border: 1px solid var(--border); font-weight: 500;
-		}
-		.flow {
-			display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-			margin-top: 14px; font-size: 12px; color: var(--muted);
-		}
-		.flow code {
-			background: var(--panel-2); border: 1px solid var(--border);
-			padding: 3px 8px; border-radius: 6px; color: var(--text);
-		}
-		.msg {
-			margin-top: 12px; font-size: 13px; color: var(--accent); min-height: 20px;
-		}
-		.msg.err { color: var(--err); }
-		.jobs { display: grid; gap: 10px; }
-		.job {
-			background: var(--panel-2);
-			border: 1px solid var(--border);
-			border-radius: 12px;
-			padding: 14px 16px;
-		}
-		.job-top {
-			display: flex; justify-content: space-between; align-items: center;
-			gap: 10px; flex-wrap: wrap;
-		}
-		.job-name { font-weight: 600; }
-		.job-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-		.pill {
-			display: inline-block; padding: 2px 9px; border-radius: 999px;
-			font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
-			border: 1px solid var(--border);
-		}
-		.pill.queued, .pill.dispatched { color: var(--warn); border-color: rgba(248, 210, 122, 0.35); }
-		.pill.running { color: var(--info); border-color: rgba(137, 200, 255, 0.4); }
-		.pill.completed { color: var(--accent); border-color: rgba(169, 247, 206, 0.4); }
-		.pill.failed { color: var(--err); border-color: rgba(255, 142, 142, 0.4); }
-		.bar {
-			height: 4px; background: rgba(255, 255, 255, 0.08);
-			border-radius: 99px; overflow: hidden; margin: 10px 0 8px;
-		}
-		.bar > i {
-			display: block; height: 100%; background: var(--accent);
-			transition: width 0.25s ease;
-		}
-		.bar.failed > i { background: var(--err); }
-		.job-detail { font-size: 13px; color: #d6e4e1; }
-		.gpu-grid {
-			display: flex; gap: 14px; flex-wrap: wrap;
-			margin-top: 8px; font-size: 12px; color: var(--muted);
+		.pre-svg-wrap { inline-size: 100%; aspect-ratio: 1 / 1; will-change: transform, opacity; }
+		#preSvg { display: block; inline-size: 100%; block-size: 100%; }
+		.pre-meta {
+			display: flex; align-items: center; justify-content: space-between;
+			inline-size: min(250px, 66vw); font-family: "IBM Plex Mono", ui-monospace, monospace;
+			font-size: 0.6875rem; letter-spacing: 0.16em; color: #83899b;
 			font-variant-numeric: tabular-nums;
 		}
-		.gpu-grid strong { color: var(--text); font-weight: 600; }
-		details { margin-top: 8px; }
-		summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-		pre {
-			margin: 8px 0 0; padding: 10px;
-			border-radius: 8px; background: #0a1013;
-			border: 1px solid var(--border);
-			overflow-x: auto; font-size: 12px; color: #cfe6e2;
-		}
-		.empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+		.pre-status { display: inline-flex; align-items: center; gap: 0.5rem; }
+		.pre-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: #ff561f; transition: background-color 180ms ease; }
+		.pre-meta.is-settling .pre-dot { background: #feab3e; }
+		.pre-meta.is-locked .pre-dot { background: #34d399; }
+		.pre-meta.is-locked { color: #f4f5f8; }
+		.pre-bar { position: fixed; left: 0; right: 0; bottom: 0; block-size: 2px; background: rgba(255,255,255,0.06); }
+		.pre-bar i { display: block; block-size: 100%; inline-size: 0%; background: linear-gradient(90deg, #ff561f, #feab3e); }
 	</style>
+
+	<link rel="stylesheet" href="./assets/showcase/style.css?v=7" />
 </head>
 <body>
-	<div class="wrap">
-		<header>
-			<div>
-				<h1><span>◈</span>SplatSafe · 云端全链路验证台</h1>
-				<div class="sub">Cloudflare Workers + Static Assets + D1 ↔ Modal 异步算力回调</div>
-			</div>
-			<button class="btn-ghost" id="refreshBtn" type="button">↻ 刷新状态</button>
-		</header>
+	<!-- Fixed Full-Screen WebGL2 3DGS Stage -->
+	<canvas id="glCanvas" aria-hidden="true"></canvas>
+	<div class="stage-vignette" aria-hidden="true"></div>
+	<div class="stage-grain" aria-hidden="true"></div>
 
-		<div class="badges" id="badges">
-			<span class="badge"><i class="dot"></i>Worker 检测中…</span>
-			<span class="badge"><i class="dot"></i>D1 检测中…</span>
-			<span class="badge"><i class="dot"></i>Modal 检测中…</span>
-			<span class="badge"><i class="dot"></i>R2 检测中…</span>
-			<span class="badge"><i class="dot"></i>Turnstile 防刷检测中…</span>
+	<!-- Act III 3D-Projected Semantic Reticles -->
+	<div class="reticle-layer" id="reticleLayer" aria-hidden="true"></div>
+
+	<!-- Optional drag surface strictly active in settled Act III -->
+	<div class="room-drag-surface" id="roomDragSurface" aria-hidden="true"></div>
+
+	<!-- Desktop Optical Viewfinder Cursor -->
+	<div class="cursor-dot" id="cursorDot" aria-hidden="true"></div>
+	<div class="cursor-frame" id="cursorFrame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+
+	<!-- Guaranteed >= 2.0s AF Bellows Hunting Preloader (from loader-long.html) -->
+	<div id="preloader" role="status" aria-live="polite" aria-label="Loading SplatSafe exhibition">
+		<div class="pre-inner">
+			<div class="pre-svg-wrap" id="preSvgWrap">
+				<svg id="preSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+					<defs>
+						<clipPath id="pre-big-clip">
+							<ellipse id="preClipBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" />
+						</clipPath>
+						<filter id="pre-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+							<feGaussianBlur id="preBlurNode" stdDeviation="30" />
+						</filter>
+					</defs>
+					<g id="preSplats" style="isolation: isolate;" filter="url(#pre-blur)">
+						<ellipse id="preBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+						<ellipse id="preSmall" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+						<g clip-path="url(#pre-big-clip)">
+							<ellipse id="preOverlap" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" />
+						</g>
+					</g>
+					<g id="preBrackets" fill="none" stroke="#cbcfd6" stroke-width="5.5" stroke-linecap="butt" stroke-linejoin="miter" opacity="0">
+						<g id="preTL"><path d="M 200.75 324.5 L 200.75 200.75 L 324.5 200.75" /></g>
+						<g id="preTR"><path d="M 675.5 200.75 L 799.25 200.75 L 799.25 324.5" /></g>
+						<g id="preBL"><path d="M 200.75 675.5 L 200.75 799.25 L 324.5 799.25" /></g>
+						<g id="preBR"><path d="M 675.5 799.25 L 799.25 799.25 L 799.25 675.5" /></g>
+					</g>
+				</svg>
+			</div>
+			<div class="pre-meta" id="preMeta">
+				<span class="pre-status"><i class="pre-dot"></i><span id="preStatus">AF · HUNTING</span></span>
+				<span id="prePct">00%</span>
+			</div>
 		</div>
-
-		<section class="card">
-			<h2 class="card-title">R2 存储与免费额度硬性熔断监控</h2>
-			<div id="r2Stats" class="gpu-grid" style="margin-top:0;margin-bottom:10px;">
-				<span>存储额度：<strong>读取中…</strong></span>
-			</div>
-			<div class="bar"><i id="r2Bar" style="width:2%"></i></div>
-			<div id="r2-turnstile" style="margin-top:12px;"></div>
-			<div class="controls" style="margin-top:12px;">
-				<button class="btn-ghost" id="r2CheckBtn" type="button">执行 R2 写 → 读 → 删自检</button>
-				<span class="job-meta">单文件上限 50 MiB · 总存储硬上限 5 GiB · 月度 Class A 20万 / Class B 200万（远低于免费档）</span>
-			</div>
-			<div class="msg" id="r2Msg"></div>
-		</section>
-
-		<section class="card">
-			<h2 class="card-title">触发一次异步 GPU 实测任务</h2>
-			<div class="controls">
-				<input id="sceneInput" type="text" placeholder="场景标识（例如：corridor-smoke-01）" value="corridor-smoke-01" maxlength="64" />
-				<button class="btn-primary" id="runBtn" type="button">▶ 启动 Modal 异步实测</button>
-				<button class="btn-ghost" id="pingModalBtn" type="button">测试 Modal 健康检查</button>
-			</div>
-			<div id="job-turnstile" style="margin-top:12px;"></div>
-			<div class="flow">
-				<code>浏览器</code> → <code>Worker POST /api/jobs</code> → <code>D1 写入 queued</code> → <code>Modal spawn()</code> → <code>签名回调 /callback</code> → <code>D1 completed</code>
-			</div>
-			<div class="msg" id="actionMsg"></div>
-		</section>
-
-		<section class="card">
-			<h2 class="card-title">任务记录（每 2 秒自动同步）</h2>
-			<div class="jobs" id="jobs">
-				<div class="empty">正在加载任务列表…</div>
-			</div>
-		</section>
+		<div class="pre-bar"><i id="preBarFill"></i></div>
 	</div>
 
-	<script>
-		const badgesEl = document.getElementById("badges");
-		const jobsEl = document.getElementById("jobs");
-		const msgEl = document.getElementById("actionMsg");
-		const sceneInput = document.getElementById("sceneInput");
-		const runBtn = document.getElementById("runBtn");
-		const pingModalBtn = document.getElementById("pingModalBtn");
-		const refreshBtn = document.getElementById("refreshBtn");
-		const r2StatsEl = document.getElementById("r2Stats");
-		const r2BarEl = document.getElementById("r2Bar");
-		const r2CheckBtn = document.getElementById("r2CheckBtn");
-		const r2MsgEl = document.getElementById("r2Msg");
+	<!-- Minimal Floating Header -->
+	<header class="site-header">
+		<a class="brand" href="#act-plane" aria-label="SplatSafe Home">
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" aria-hidden="true">
+				<defs><clipPath id="hdr-c"><ellipse cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" /></clipPath></defs>
+				<rect width="1000" height="1000" fill="#0b0c11" />
+				<g fill="none" stroke="#cbcfd6" stroke-width="28"><path d="M200.75 330V200.75H330M670 200.75H799.25V330M200.75 670V799.25H330M670 799.25H799.25V670" /></g>
+				<ellipse cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+				<ellipse cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+				<g clip-path="url(#hdr-c)"><ellipse cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" /></g>
+			</svg>
+			<span>SplatSafe</span>
+		</a>
 
-		function fmtBytes(n) {
-			if (n < 1024) return n + " B";
-			if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KiB";
-			if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MiB";
-			return (n / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
-		}
+		<div class="header-controls" role="group" aria-label="Showcase Controls">
+			<button type="button" class="hdr-btn" id="motionToggleBtn">Pause</button>
+			<button type="button" class="hdr-btn" data-replay>Replay</button>
+			<span class="hdr-sep" aria-hidden="true"></span>
+			<a class="hdr-btn is-lang" href="./zh.html" lang="zh-CN">中文</a>
+		</div>
+	</header>
 
-		let turnstileSitekey = "";
-		let turnstileScriptReady = false;
-		let r2WidgetId;
-		let jobWidgetId;
-		let r2TurnstileToken = "";
-		let jobTurnstileToken = "";
+	<!-- Right-Edge 3-Chapter Progress Rail -->
+	<nav class="chapter-rail" aria-label="Chapters">
+		<button type="button" class="rail-jump is-active" aria-current="step">
+			<span class="rail-label">01 Plane</span>
+			<span class="rail-tick" aria-hidden="true"></span>
+		</button>
+		<button type="button" class="rail-jump">
+			<span class="rail-label">02 Model</span>
+			<span class="rail-tick" aria-hidden="true"></span>
+		</button>
+		<button type="button" class="rail-jump">
+			<span class="rail-label">03 Audit</span>
+			<span class="rail-tick" aria-hidden="true"></span>
+		</button>
+	</nav>
 
-		function renderTurnstileWidgets() {
-			if (!turnstileScriptReady || !turnstileSitekey || !window.turnstile) return;
-			if (r2WidgetId === undefined) {
-				r2WidgetId = window.turnstile.render("#r2-turnstile", {
-					sitekey: turnstileSitekey,
-					action: "storage_smoke",
-					theme: "dark",
-					callback: (t) => { r2TurnstileToken = t; },
-					"expired-callback": () => { r2TurnstileToken = ""; },
-					"error-callback": () => { r2TurnstileToken = ""; },
-				});
-			}
-			if (jobWidgetId === undefined) {
-				jobWidgetId = window.turnstile.render("#job-turnstile", {
-					sitekey: turnstileSitekey,
-					action: "create_job",
-					theme: "dark",
-					callback: (t) => { jobTurnstileToken = t; },
-					"expired-callback": () => { jobTurnstileToken = ""; },
-					"error-callback": () => { jobTurnstileToken = ""; },
-				});
-			}
-		}
+	<main>
+		<!-- ACT I: Flat 3DGS Plane (ZERO buttons in hero — pure exhibition) -->
+		<section class="act" id="act-plane" aria-label="Opening">
+			<div class="hero-copy">
+				<div class="kicker">3D Gaussian Splatting</div>
+				<h1 class="hero-title">
+					<span class="line-mask"><span class="line-inner">Scan a room.</span></span>
+					<span class="line-mask"><span class="line-inner">See every risk</span></span>
+					<span class="line-mask"><span class="line-inner"><span class="serif-accent">in space.</span></span></span>
+				</h1>
+				<p class="hero-sub">Phone video reconstructed into 3D Gaussians for spatial fire hazard review.</p>
+			</div>
 
-		window.onTurnstileLoad = () => {
-			turnstileScriptReady = true;
-			renderTurnstileWidgets();
-		};
+			<div class="hero-foot">
+				<div class="hero-meta">
+					<span id="planeChip">PLANE · 10,000 SPLATS</span>
+					<span><strong>WebGL 2</strong> Live</span>
+				</div>
+				<div class="scroll-cue">
+					<span class="scroll-track" aria-hidden="true"><i></i></span>
+					<span>Scroll to enter</span>
+				</div>
+			</div>
+		</section>
 
-		async function loadStorage() {
-			try {
-				const res = await fetch("/api/storage/status", { cache: "no-store" });
-				const q = await res.json();
-				const pct = Math.min(100, Math.max(1, (q.used_bytes / q.max_bytes) * 100));
-				r2BarEl.style.width = pct + "%";
-				r2StatsEl.innerHTML = `
-					<span>存储：<strong>${esc(fmtBytes(q.used_bytes))} / ${esc(fmtBytes(q.max_bytes))}</strong></span>
-					<span>对象数：<strong>${esc(q.object_count)}</strong></span>
-					<span>Class A（${esc(q.month)}）：<strong>${esc(q.class_a_ops)} / ${esc(q.max_class_a_ops.toLocaleString())}</strong></span>
-					<span>Class B（${esc(q.month)}）：<strong>${esc(q.class_b_ops)} / ${esc(q.max_class_b_ops.toLocaleString())}</strong></span>
-				`;
-			} catch (e) {
-				r2StatsEl.innerHTML = `<span style="color:var(--err)">R2 状态读取失败：${esc(e.message)}</span>`;
-			}
-		}
+		<!-- ACT II: Sparse Sphere Field -> Precision 3DGS Architectural Model -->
+		<section class="act" id="act-field" aria-label="Reconstruction">
+			<div class="beat-layer">
+				<article class="beat" id="beatFieldA">
+					<span class="beat-idx">01 / Sparse Field</span>
+					<h2 class="beat-title">Light captured as<br /><em>loose spheres.</em></h2>
+					<p class="beat-desc">Low-density Gaussians suspend color and volume before structure settles.</p>
+				</article>
+				<article class="beat" id="beatFieldB">
+					<span class="beat-idx">02 / 3DGS Model</span>
+					<h2 class="beat-title">Precision climbs.<br />Geometry <em>locks.</em></h2>
+					<p class="beat-desc">Dual-pass phone capture aligns camera poses and sharpens every surface.</p>
+				</article>
+			</div>
 
-		r2CheckBtn.onclick = async () => {
-			if (!r2TurnstileToken) {
-				r2MsgEl.className = "msg err";
-				r2MsgEl.textContent = "请先完成上方人机验证后再执行 R2 自检。";
-				return;
-			}
-			r2CheckBtn.disabled = true;
-			r2MsgEl.className = "msg";
-			r2MsgEl.textContent = "正在执行 R2 写入 → 读取 → 删除自检…";
-			try {
-				const res = await fetch("/api/storage/smoke-test", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"X-Turnstile-Token": r2TurnstileToken,
-					},
-					body: JSON.stringify({ "cf-turnstile-response": r2TurnstileToken }),
-				});
-				const data = await res.json();
-				if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
-				r2MsgEl.textContent = "R2 写 → 读 → 删自检通过，测试文件已立即清理。";
-				await loadStorage();
-			} catch (e) {
-				r2MsgEl.className = "msg err";
-				r2MsgEl.textContent = "R2 自检失败：" + e.message;
-			} finally {
-				r2TurnstileToken = "";
-				if (window.turnstile && r2WidgetId !== undefined) {
-					window.turnstile.reset(r2WidgetId);
-				}
-				r2CheckBtn.disabled = false;
-			}
-		};
+			<div class="telemetry-row">
+				<span class="telemetry-chip"><i></i><span id="fieldChip">PRECISION · 1,400 SPLATS</span></span>
+				<span>COLMAP · Splatfacto</span>
+			</div>
+		</section>
 
-		const statusLabel = {
-			queued: "排队中",
-			dispatched: "已派发 Modal",
-			running: "GPU 运行中",
-			completed: "已完成",
-			failed: "失败",
-		};
+		<!-- ACT III: Distant Ellipsoids -> Full Room -> Volumetric Semantic Scan -->
+		<section class="act" id="act-room" aria-label="Semantic Audit">
+			<div class="beat-layer">
+				<article class="beat" id="beatRoomA">
+					<span class="beat-idx">03 / Room Assembly</span>
+					<h2 class="beat-title">Ellipsoids converge<br />from <em>every angle.</em></h2>
+					<p class="beat-desc">Oriented splats fly inward to assemble walls, desk, egress, and clutter.</p>
+				</article>
+				<article class="beat" id="beatRoomB">
+					<span class="beat-idx">04 / Semantic Audit</span>
+					<h2 class="beat-title">Objects tagged.<br />Hazards <em>isolated.</em></h2>
+					<p class="beat-desc">An optical scan shifts neutral walls to slate and highlights candidate risks. Drag to inspect.</p>
+				</article>
+			</div>
 
-		function esc(s) {
-			return String(s ?? "").replace(/[&<>"']/g, c => ({
-				"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-			}[c]));
-		}
+			<div class="telemetry-row">
+				<span class="telemetry-chip" id="roomChipWrap"><i></i><span id="roomChip">ELLIPSOIDS CONVERGING</span></span>
+				<div class="semantic-legend" id="semanticLegend" role="group" aria-label="Semantic classes"></div>
+			</div>
+		</section>
 
-		function setMsg(text, isErr = false) {
-			msgEl.textContent = text;
-			msgEl.className = isErr ? "msg err" : "msg";
-		}
+		<!-- Closing Endplate with Real M1 Benchmarks -->
+		<section class="endplate" id="act-end" aria-label="Project Summary">
+			<div class="endplate-inner">
+				<div>
+					<h2 class="endplate-title">
+						Frame the room.
+						<span class="serif-accent">Keep it safe.</span>
+					</h2>
+					<p class="endplate-note">
+						Measured locally on the M1 Room dataset (Mip-NeRF 360 holdout views) using Splatfacto.
+						Object detections are candidate markers designed strictly to assist human review.
+					</p>
+				</div>
 
-		function badge(label, state) {
-			return `<span class="badge ${state}"><i class="dot"></i>${esc(label)}</span>`;
-		}
+				<div class="metrics-grid" aria-label="M1 Measured Benchmarks">
+					<div class="metric-cell">
+						<span class="metric-num" data-count="30.74" data-decimals="2">30.74<small>dB</small></span>
+						<span class="metric-label">PSNR · M1 Holdout</span>
+					</div>
+					<div class="metric-cell">
+						<span class="metric-num" data-count="0.9264" data-decimals="4">0.9264</span>
+						<span class="metric-label">SSIM · Structural</span>
+					</div>
+					<div class="metric-cell">
+						<span class="metric-num" data-count="467902" data-decimals="0">467,902</span>
+						<span class="metric-label">Gaussian Splats</span>
+					</div>
+					<div class="metric-cell">
+						<span class="metric-num" data-count="8000" data-decimals="0">8,000</span>
+						<span class="metric-label">Training Steps</span>
+					</div>
+				</div>
 
-		async function loadHealth() {
-			try {
-				const res = await fetch("/api/health", { cache: "no-store" });
-				const data = await res.json();
-				badgesEl.innerHTML = [
-					badge("Worker 正常", data.ok ? "ok" : "err"),
-					badge(data.d1 === "ok" ? "D1 已连通" : "D1 异常", data.d1 === "ok" ? "ok" : "err"),
-					badge(data.modal_configured ? "Modal 已配置" : "Modal 未配置", data.modal_configured ? "ok" : "warn"),
-					badge(data.r2_configured ? "R2 已挂载" : "R2 待开通", data.r2_configured ? "ok" : "warn"),
-					badge(data.turnstile_configured ? "Turnstile 防刷已启用" : "Turnstile 未配置", data.turnstile_configured ? "ok" : "warn"),
-				].join("");
-				if (data.turnstile_sitekey) {
-					turnstileSitekey = data.turnstile_sitekey;
-					renderTurnstileWidgets();
-				}
-			} catch (e) {
-				badgesEl.innerHTML = badge("健康检查失败: " + e.message, "err");
-			}
-		}
+				<div class="endplate-actions">
+					<button type="button" class="btn-primary" data-replay>Replay Intro</button>
+					<a class="btn-ghost" href="./zh.html" lang="zh-CN">中文展示版</a>
+					<a class="btn-ghost" href="./loader-long.html">AF Loader Lab</a>
+				</div>
+			</div>
 
-		function fmtTime(iso) {
-			if (!iso) return "";
-			const d = new Date(iso);
-			return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false });
-		}
+			<footer class="site-footer">
+				<span>SplatSafe · Detection markers assist human review only</span>
+				<div class="footer-links">
+					<a href="./icon-editor.html">Icon Editor</a>
+					<a href="./loader-short.html">AF Short</a>
+					<a href="./loader-long.html">AF Bellows</a>
+					<a href="./M2-capture.html">Field Card</a>
+					<a href="./console.html">Cloud Console</a>
+				</div>
+			</footer>
+		</section>
+	</main>
 
-		async function loadJobs() {
-			try {
-				const res = await fetch("/api/jobs", { cache: "no-store" });
-				const data = await res.json();
-				const list = data.jobs || [];
-				if (!list.length) {
-					jobsEl.innerHTML = '<div class="empty">还没有任务，点上方「启动 Modal GPU 实测」跑通第一条链路。</div>';
-					return;
-				}
-				jobsEl.innerHTML = list.map(j => {
-					const r = j.result || null;
-					const gpuLine = r ? `
-						<div class="gpu-grid">
-							<span>算力节点：<strong>${esc(r.gpu_name)}</strong></span>
-							<span>CUDA：<strong>${esc(r.cuda_version)}</strong></span>
-							<span>内存/显存：<strong>${esc(r.memory_free_mib)} / ${esc(r.memory_total_mib)} MiB</strong></span>
-							<span>耗时：<strong>${esc(r.duration_ms)} ms</strong></span>
-						</div>` : "";
-					const errLine = j.error ? `<div class="job-detail" style="color:var(--err);margin-top:6px;">${esc(j.error)}</div>` : "";
-					const raw = r ? `<details><summary>查看完整 GPU 返回 JSON</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>` : "";
-					return `
-						<article class="job">
-							<div class="job-top">
-								<div>
-									<span class="job-name">${esc(j.scene_name)}</span>
-									<span class="job-meta" style="margin-left:8px;">#${esc(j.id.slice(0, 8))}</span>
-								</div>
-								<div style="display:flex;align-items:center;gap:10px;">
-									<span class="job-meta">${esc(fmtTime(j.updated_at))}</span>
-									<span class="pill ${esc(j.status)}">${esc(statusLabel[j.status] || j.status)}</span>
-								</div>
-							</div>
-							<div class="bar ${j.status === "failed" ? "failed" : ""}"><i style="width:${Math.max(4, Number(j.progress) || 0)}%"></i></div>
-							<div class="job-detail">${esc(j.message || "")}</div>
-							${gpuLine}
-							${errLine}
-							${raw}
-						</article>
-					`;
-				}).join("");
-			} catch (e) {
-				jobsEl.innerHTML = `<div class="empty" style="color:var(--err)">加载任务失败：${esc(e.message)}</div>`;
-			}
-		}
-
-		runBtn.onclick = async () => {
-			if (!jobTurnstileToken) {
-				setMsg("请先完成下方人机验证后再启动 Modal 任务。", true);
-				return;
-			}
-			runBtn.disabled = true;
-			setMsg("正在写入 D1 并派发 Modal 异步任务…");
-			try {
-				const res = await fetch("/api/jobs", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"X-Turnstile-Token": jobTurnstileToken,
-					},
-					body: JSON.stringify({
-						scene_name: sceneInput.value.trim() || "smoke-test",
-						"cf-turnstile-response": jobTurnstileToken,
-					}),
-				});
-				const data = await res.json();
-				if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
-				setMsg(`任务已派发（${data.job.id.slice(0, 8)}），等待 Modal 异步回调…`);
-				await loadJobs();
-			} catch (e) {
-				setMsg("派发失败：" + e.message, true);
-			} finally {
-				jobTurnstileToken = "";
-				if (window.turnstile && jobWidgetId !== undefined) {
-					window.turnstile.reset(jobWidgetId);
-				}
-				runBtn.disabled = false;
-			}
-		};
-
-		pingModalBtn.onclick = async () => {
-			pingModalBtn.disabled = true;
-			setMsg("正在检测 Modal 健康接口…");
-			try {
-				const res = await fetch("/api/modal-health", { cache: "no-store" });
-				const data = await res.json();
-				if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
-				setMsg(`Modal 在线：${data.modal.service} · 算力目标 ${data.modal.gpu_target}`);
-			} catch (e) {
-				setMsg("Modal 健康检查失败：" + e.message, true);
-			} finally {
-				pingModalBtn.disabled = false;
-			}
-		};
-
-		refreshBtn.onclick = () => { loadHealth(); loadStorage(); loadJobs(); };
-
-		loadHealth();
-		loadStorage();
-		loadJobs();
-		setInterval(loadJobs, 2000);
-	</script>
-	<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad&render=explicit" async defer></script>
+	<!-- Deferred local vendor scripts + ES module entrypoint -->
+	<script defer src="./assets/vendor/gsap.min.js"></script>
+	<script defer src="./assets/vendor/ScrollTrigger.min.js"></script>
+	<script defer src="./assets/vendor/lenis.min.js"></script>
+	<script type="module" src="./assets/showcase/main.js?v=7"></script>
 </body>
 </html>

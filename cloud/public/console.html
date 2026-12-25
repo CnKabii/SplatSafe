@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1" />
+	<link rel="icon" href="data:," />
+	<title>SplatSafe · 云端链路验证台</title>
+	<style>
+		:root {
+			--bg: #0c1215;
+			--panel: #131c21;
+			--panel-2: #182329;
+			--border: rgba(255, 255, 255, 0.12);
+			--text: #eef6f4;
+			--muted: #8ea6a2;
+			--accent: #a9f7ce;
+			--accent-ink: #0b2921;
+			--warn: #f8d27a;
+			--err: #ff8e8e;
+			--info: #89c8ff;
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			min-height: 100vh;
+			background:
+				radial-gradient(circle at 12% 0%, rgba(169, 247, 206, 0.10), transparent 40%),
+				radial-gradient(circle at 90% 10%, rgba(137, 200, 255, 0.08), transparent 36%),
+				var(--bg);
+			color: var(--text);
+			font: 14px/1.55 system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+		}
+		.wrap { max-width: 980px; margin: 0 auto; padding: 36px 20px 64px; }
+		header {
+			display: flex; align-items: baseline; justify-content: space-between;
+			gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
+		}
+		h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; }
+		h1 span { color: var(--accent); margin-right: 6px; }
+		.sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+		.badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+		.badge {
+			display: inline-flex; align-items: center; gap: 7px;
+			padding: 6px 12px; border-radius: 999px;
+			background: var(--panel); border: 1px solid var(--border);
+			font-size: 12px; color: var(--muted);
+		}
+		.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+		.badge.ok { color: var(--text); }
+		.badge.ok .dot { background: var(--accent); box-shadow: 0 0 8px rgba(169, 247, 206, 0.7); }
+		.badge.warn .dot { background: var(--warn); }
+		.badge.err .dot { background: var(--err); }
+		.card {
+			background: var(--panel);
+			border: 1px solid var(--border);
+			border-radius: 16px;
+			padding: 20px;
+			margin-bottom: 18px;
+		}
+		.card-title { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+		.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+		input[type="text"] {
+			flex: 1 1 240px;
+			padding: 10px 14px;
+			border-radius: 10px;
+			border: 1px solid var(--border);
+			background: var(--panel-2);
+			color: var(--text);
+			font: inherit;
+			outline: none;
+		}
+		input[type="text"]:focus { border-color: var(--accent); }
+		button {
+			padding: 10px 18px;
+			border: 0; border-radius: 10px;
+			font: inherit; font-weight: 600;
+			cursor: pointer;
+			transition: transform 0.06s ease, opacity 0.15s ease;
+		}
+		button:active { transform: translateY(1px); }
+		button:disabled { opacity: 0.55; cursor: not-allowed; }
+		.btn-primary { background: var(--accent); color: var(--accent-ink); }
+		.btn-ghost {
+			background: transparent; color: var(--text);
+			border: 1px solid var(--border); font-weight: 500;
+		}
+		.flow {
+			display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+			margin-top: 14px; font-size: 12px; color: var(--muted);
+		}
+		.flow code {
+			background: var(--panel-2); border: 1px solid var(--border);
+			padding: 3px 8px; border-radius: 6px; color: var(--text);
+		}
+		.msg {
+			margin-top: 12px; font-size: 13px; color: var(--accent); min-height: 20px;
+		}
+		.msg.err { color: var(--err); }
+		.jobs { display: grid; gap: 10px; }
+		.job {
+			background: var(--panel-2);
+			border: 1px solid var(--border);
+			border-radius: 12px;
+			padding: 14px 16px;
+		}
+		.job-top {
+			display: flex; justify-content: space-between; align-items: center;
+			gap: 10px; flex-wrap: wrap;
+		}
+		.job-name { font-weight: 600; }
+		.job-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+		.pill {
+			display: inline-block; padding: 2px 9px; border-radius: 999px;
+			font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
+			border: 1px solid var(--border);
+		}
+		.pill.queued, .pill.dispatched { color: var(--warn); border-color: rgba(248, 210, 122, 0.35); }
+		.pill.running { color: var(--info); border-color: rgba(137, 200, 255, 0.4); }
+		.pill.completed { color: var(--accent); border-color: rgba(169, 247, 206, 0.4); }
+		.pill.failed { color: var(--err); border-color: rgba(255, 142, 142, 0.4); }
+		.bar {
+			height: 4px; background: rgba(255, 255, 255, 0.08);
+			border-radius: 99px; overflow: hidden; margin: 10px 0 8px;
+		}
+		.bar > i {
+			display: block; height: 100%; background: var(--accent);
+			transition: width 0.25s ease;
+		}
+		.bar.failed > i { background: var(--err); }
+		.job-detail { font-size: 13px; color: #d6e4e1; }
+		.gpu-grid {
+			display: flex; gap: 14px; flex-wrap: wrap;
+			margin-top: 8px; font-size: 12px; color: var(--muted);
+			font-variant-numeric: tabular-nums;
+		}
+		.gpu-grid strong { color: var(--text); font-weight: 600; }
+		details { margin-top: 8px; }
+		summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+		pre {
+			margin: 8px 0 0; padding: 10px;
+			border-radius: 8px; background: #0a1013;
+			border: 1px solid var(--border);
+			overflow-x: auto; font-size: 12px; color: #cfe6e2;
+		}
+		.empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+	</style>
+</head>
+<body>
+	<div class="wrap">
+		<header>
+			<div>
+				<h1><span>◈</span>SplatSafe · 云端全链路验证台</h1>
+				<div class="sub">Cloudflare Workers + Static Assets + D1 ↔ Modal 异步算力回调</div>
+			</div>
+			<div style="display:flex;gap:8px;align-items:center;">
+				<a class="btn-ghost" href="/" style="text-decoration:none;display:inline-flex;align-items:center;padding:10px 14px;border-radius:10px;">← 返回展示页</a>
+				<button class="btn-ghost" id="refreshBtn" type="button">↻ 刷新状态</button>
+			</div>
+		</header>
+
+		<div class="badges" id="badges">
+			<span class="badge"><i class="dot"></i>Worker 检测中…</span>
+			<span class="badge"><i class="dot"></i>D1 检测中…</span>
+			<span class="badge"><i class="dot"></i>Modal 检测中…</span>
+			<span class="badge"><i class="dot"></i>R2 检测中…</span>
+			<span class="badge"><i class="dot"></i>Turnstile 防刷检测中…</span>
+		</div>
+
+		<section class="card">
+			<h2 class="card-title">R2 存储与免费额度硬性熔断监控</h2>
+			<div id="r2Stats" class="gpu-grid" style="margin-top:0;margin-bottom:10px;">
+				<span>存储额度：<strong>读取中…</strong></span>
+			</div>
+			<div class="bar"><i id="r2Bar" style="width:2%"></i></div>
+			<div id="r2-turnstile" style="margin-top:12px;"></div>
+			<div class="controls" style="margin-top:12px;">
+				<button class="btn-ghost" id="r2CheckBtn" type="button">执行 R2 写 → 读 → 删自检</button>
+				<span class="job-meta">单文件上限 50 MiB · 总存储硬上限 5 GiB · 月度 Class A 20万 / Class B 200万（远低于免费档）</span>
+			</div>
+			<div class="msg" id="r2Msg"></div>
+		</section>
+
+		<section class="card">
+			<h2 class="card-title">触发一次异步 GPU 实测任务</h2>
+			<div class="controls">
+				<input id="sceneInput" type="text" placeholder="场景标识（例如：corridor-smoke-01）" value="corridor-smoke-01" maxlength="64" />
+				<button class="btn-primary" id="runBtn" type="button">▶ 启动 Modal 异步实测</button>
+				<button class="btn-ghost" id="pingModalBtn" type="button">测试 Modal 健康检查</button>
+			</div>
+			<div id="job-turnstile" style="margin-top:12px;"></div>
+			<div class="flow">
+				<code>浏览器</code> → <code>Worker POST /api/jobs</code> → <code>D1 写入 queued</code> → <code>Modal spawn()</code> → <code>签名回调 /callback</code> → <code>D1 completed</code>
+			</div>
+			<div class="msg" id="actionMsg"></div>
+		</section>
+
+		<section class="card">
+			<h2 class="card-title">任务记录（每 2 秒自动同步）</h2>
+			<div class="jobs" id="jobs">
+				<div class="empty">正在加载任务列表…</div>
+			</div>
+		</section>
+	</div>
+
+	<script>
+		const badgesEl = document.getElementById("badges");
+		const jobsEl = document.getElementById("jobs");
+		const msgEl = document.getElementById("actionMsg");
+		const sceneInput = document.getElementById("sceneInput");
+		const runBtn = document.getElementById("runBtn");
+		const pingModalBtn = document.getElementById("pingModalBtn");
+		const refreshBtn = document.getElementById("refreshBtn");
+		const r2StatsEl = document.getElementById("r2Stats");
+		const r2BarEl = document.getElementById("r2Bar");
+		const r2CheckBtn = document.getElementById("r2CheckBtn");
+		const r2MsgEl = document.getElementById("r2Msg");
+
+		function fmtBytes(n) {
+			if (n < 1024) return n + " B";
+			if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KiB";
+			if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MiB";
+			return (n / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
+		}
+
+		let turnstileSitekey = "";
+		let turnstileScriptReady = false;
+		let r2WidgetId;
+		let jobWidgetId;
+		let r2TurnstileToken = "";
+		let jobTurnstileToken = "";
+
+		function renderTurnstileWidgets() {
+			if (!turnstileScriptReady || !turnstileSitekey || !window.turnstile) return;
+			if (r2WidgetId === undefined) {
+				r2WidgetId = window.turnstile.render("#r2-turnstile", {
+					sitekey: turnstileSitekey,
+					action: "storage_smoke",
+					theme: "dark",
+					callback: (t) => { r2TurnstileToken = t; },
+					"expired-callback": () => { r2TurnstileToken = ""; },
+					"error-callback": () => { r2TurnstileToken = ""; },
+				});
+			}
+			if (jobWidgetId === undefined) {
+				jobWidgetId = window.turnstile.render("#job-turnstile", {
+					sitekey: turnstileSitekey,
+					action: "create_job",
+					theme: "dark",
+					callback: (t) => { jobTurnstileToken = t; },
+					"expired-callback": () => { jobTurnstileToken = ""; },
+					"error-callback": () => { jobTurnstileToken = ""; },
+				});
+			}
+		}
+
+		window.onTurnstileLoad = () => {
+			turnstileScriptReady = true;
+			renderTurnstileWidgets();
+		};
+
+		async function loadStorage() {
+			try {
+				const res = await fetch("/api/storage/status", { cache: "no-store" });
+				const q = await res.json();
+				const pct = Math.min(100, Math.max(1, (q.used_bytes / q.max_bytes) * 100));
+				r2BarEl.style.width = pct + "%";
+				r2StatsEl.innerHTML = `
+					<span>存储：<strong>${esc(fmtBytes(q.used_bytes))} / ${esc(fmtBytes(q.max_bytes))}</strong></span>
+					<span>对象数：<strong>${esc(q.object_count)}</strong></span>
+					<span>Class A（${esc(q.month)}）：<strong>${esc(q.class_a_ops)} / ${esc(q.max_class_a_ops.toLocaleString())}</strong></span>
+					<span>Class B（${esc(q.month)}）：<strong>${esc(q.class_b_ops)} / ${esc(q.max_class_b_ops.toLocaleString())}</strong></span>
+				`;
+			} catch (e) {
+				r2StatsEl.innerHTML = `<span style="color:var(--err)">R2 状态读取失败：${esc(e.message)}</span>`;
+			}
+		}
+
+		r2CheckBtn.onclick = async () => {
+			if (!r2TurnstileToken) {
+				r2MsgEl.className = "msg err";
+				r2MsgEl.textContent = "请先完成上方人机验证后再执行 R2 自检。";
+				return;
+			}
+			r2CheckBtn.disabled = true;
+			r2MsgEl.className = "msg";
+			r2MsgEl.textContent = "正在执行 R2 写入 → 读取 → 删除自检…";
+			try {
+				const res = await fetch("/api/storage/smoke-test", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Turnstile-Token": r2TurnstileToken,
+					},
+					body: JSON.stringify({ "cf-turnstile-response": r2TurnstileToken }),
+				});
+				const data = await res.json();
+				if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
+				r2MsgEl.textContent = "R2 写 → 读 → 删自检通过，测试文件已立即清理。";
+				await loadStorage();
+			} catch (e) {
+				r2MsgEl.className = "msg err";
+				r2MsgEl.textContent = "R2 自检失败：" + e.message;
+			} finally {
+				r2TurnstileToken = "";
+				if (window.turnstile && r2WidgetId !== undefined) {
+					window.turnstile.reset(r2WidgetId);
+				}
+				r2CheckBtn.disabled = false;
+			}
+		};
+
+		const statusLabel = {
+			queued: "排队中",
+			dispatched: "已派发 Modal",
+			running: "GPU 运行中",
+			completed: "已完成",
+			failed: "失败",
+		};
+
+		function esc(s) {
+			return String(s ?? "").replace(/[&<>"']/g, c => ({
+				"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+			}[c]));
+		}
+
+		function setMsg(text, isErr = false) {
+			msgEl.textContent = text;
+			msgEl.className = isErr ? "msg err" : "msg";
+		}
+
+		function badge(label, state) {
+			return `<span class="badge ${state}"><i class="dot"></i>${esc(label)}</span>`;
+		}
+
+		async function loadHealth() {
+			try {
+				const res = await fetch("/api/health", { cache: "no-store" });
+				const data = await res.json();
+				badgesEl.innerHTML = [
+					badge("Worker 正常", data.ok ? "ok" : "err"),
+					badge(data.d1 === "ok" ? "D1 已连通" : "D1 异常", data.d1 === "ok" ? "ok" : "err"),
+					badge(data.modal_configured ? "Modal 已配置" : "Modal 未配置", data.modal_configured ? "ok" : "warn"),
+					badge(data.r2_configured ? "R2 已挂载" : "R2 待开通", data.r2_configured ? "ok" : "warn"),
+					badge(data.turnstile_configured ? "Turnstile 防刷已启用" : "Turnstile 未配置", data.turnstile_configured ? "ok" : "warn"),
+				].join("");
+				if (data.turnstile_sitekey) {
+					turnstileSitekey = data.turnstile_sitekey;
+					renderTurnstileWidgets();
+				}
+			} catch (e) {
+				badgesEl.innerHTML = badge("健康检查失败: " + e.message, "err");
+			}
+		}
+
+		function fmtTime(iso) {
+			if (!iso) return "";
+			const d = new Date(iso);
+			return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false });
+		}
+
+		async function loadJobs() {
+			try {
+				const res = await fetch("/api/jobs", { cache: "no-store" });
+				const data = await res.json();
+				const list = data.jobs || [];
+				if (!list.length) {
+					jobsEl.innerHTML = '<div class="empty">还没有任务，点上方「启动 Modal GPU 实测」跑通第一条链路。</div>';
+					return;
+				}
+				jobsEl.innerHTML = list.map(j => {
+					const r = j.result || null;
+					const gpuLine = r ? `
+						<div class="gpu-grid">
+							<span>算力节点：<strong>${esc(r.gpu_name)}</strong></span>
+							<span>CUDA：<strong>${esc(r.cuda_version)}</strong></span>
+							<span>内存/显存：<strong>${esc(r.memory_free_mib)} / ${esc(r.memory_total_mib)} MiB</strong></span>
+							<span>耗时：<strong>${esc(r.duration_ms)} ms</strong></span>
+						</div>` : "";
+					const errLine = j.error ? `<div class="job-detail" style="color:var(--err);margin-top:6px;">${esc(j.error)}</div>` : "";
+					const raw = r ? `<details><summary>查看完整 GPU 返回 JSON</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>` : "";
+					return `
+						<article class="job">
+							<div class="job-top">
+								<div>
+									<span class="job-name">${esc(j.scene_name)}</span>
+									<span class="job-meta" style="margin-left:8px;">#${esc(j.id.slice(0, 8))}</span>
+								</div>
+								<div style="display:flex;align-items:center;gap:10px;">
+									<span class="job-meta">${esc(fmtTime(j.updated_at))}</span>
+									<span class="pill ${esc(j.status)}">${esc(statusLabel[j.status] || j.status)}</span>
+								</div>
+							</div>
+							<div class="bar ${j.status === "failed" ? "failed" : ""}"><i style="width:${Math.max(4, Number(j.progress) || 0)}%"></i></div>
+							<div class="job-detail">${esc(j.message || "")}</div>
+							${gpuLine}
+							${errLine}
+							${raw}
+						</article>
+					`;
+				}).join("");
+			} catch (e) {
+				jobsEl.innerHTML = `<div class="empty" style="color:var(--err)">加载任务失败：${esc(e.message)}</div>`;
+			}
+		}
+
+		runBtn.onclick = async () => {
+			if (!jobTurnstileToken) {
+				setMsg("请先完成下方人机验证后再启动 Modal 任务。", true);
+				return;
+			}
+			runBtn.disabled = true;
+			setMsg("正在写入 D1 并派发 Modal 异步任务…");
+			try {
+				const res = await fetch("/api/jobs", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Turnstile-Token": jobTurnstileToken,
+					},
+					body: JSON.stringify({
+						scene_name: sceneInput.value.trim() || "smoke-test",
+						"cf-turnstile-response": jobTurnstileToken,
+					}),
+				});
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+				setMsg(`任务已派发（${data.job.id.slice(0, 8)}），等待 Modal 异步回调…`);
+				await loadJobs();
+			} catch (e) {
+				setMsg("派发失败：" + e.message, true);
+			} finally {
+				jobTurnstileToken = "";
+				if (window.turnstile && jobWidgetId !== undefined) {
+					window.turnstile.reset(jobWidgetId);
+				}
+				runBtn.disabled = false;
+			}
+		};
+
+		pingModalBtn.onclick = async () => {
+			pingModalBtn.disabled = true;
+			setMsg("正在检测 Modal 健康接口…");
+			try {
+				const res = await fetch("/api/modal-health", { cache: "no-store" });
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+				setMsg(`Modal 在线：${data.modal.service} · 算力目标 ${data.modal.gpu_target}`);
+			} catch (e) {
+				setMsg("Modal 健康检查失败：" + e.message, true);
+			} finally {
+				pingModalBtn.disabled = false;
+			}
+		};
+
+		refreshBtn.onclick = () => { loadHealth(); loadStorage(); loadJobs(); };
+
+		loadHealth();
+		loadStorage();
+		loadJobs();
+		setInterval(loadJobs, 2000);
+	</script>
+	<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad&render=explicit" async defer></script>
+</body>
+</html>
