@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+	<meta name="theme-color" content="#07080c" />
+	<title>SplatSafe — 3D Gaussian Fire Safety</title>
+	<meta name="description" content="Smartphone room capture reconstructed as 3D Gaussian Splats for semantic indoor fire hazard review." />
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Cellipse cx='522.3' cy='479.7' rx='213' ry='136' transform='rotate(45 522.3 479.7)'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect width='1000' height='1000' rx='180' fill='%230b0c11'/%3E%3Cg fill='none' stroke='%23cbcfd6' stroke-width='32'%3E%3Cpath d='M200.75 340V200.75H340M660 200.75H799.25V340M200.75 660V799.25H340M660 799.25H799.25V660'/%3E%3C/g%3E%3Cellipse cx='522.3' cy='479.7' rx='213' ry='136' transform='rotate(45 522.3 479.7)' fill='%23ff561f'/%3E%3Cellipse cx='427.8' cy='574.5' rx='129.5' ry='83' transform='rotate(45 427.8 574.5)' fill='%23fe8737'/%3E%3Cg clip-path='url(%23c)'%3E%3Cellipse cx='427.8' cy='574.5' rx='129.5' ry='83' transform='rotate(45 427.8 574.5)' fill='%23feab3e'/%3E%3C/g%3E%3C/svg%3E" />
+
+	<!-- Critical font preloads (always crossorigin for woff2) -->
+	<link rel="preload" href="./assets/fonts/space-grotesk-normal-700.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="preload" href="./assets/fonts/instrument-serif-italic-400.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="preload" href="./assets/fonts/ibm-plex-mono-normal-400.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="stylesheet" href="./assets/fonts/fonts.css" />
+
+	<!-- Inline critical preloader CSS so frame 0 paints obsidian with zero FOUC -->
+	<style>
+		html, body { margin: 0; background: #07080c; color: #f4f5f8; }
+		#preloader {
+			position: fixed; inset: 0; z-index: 120; background: #0b0c11;
+			display: grid; place-items: center; overflow: hidden;
+		}
+		.pre-inner {
+			display: flex; flex-direction: column; align-items: center;
+			gap: 1.75rem; inline-size: min(340px, 72vw);
+		}
+		.pre-svg-wrap { inline-size: 100%; aspect-ratio: 1 / 1; will-change: transform, opacity; }
+		#preSvg { display: block; inline-size: 100%; block-size: 100%; }
+		.pre-meta {
+			display: flex; align-items: center; justify-content: space-between;
+			inline-size: min(250px, 66vw); font-family: "IBM Plex Mono", ui-monospace, monospace;
+			font-size: 0.6875rem; letter-spacing: 0.16em; color: #83899b;
+			font-variant-numeric: tabular-nums;
+		}
+		.pre-status { display: inline-flex; align-items: center; gap: 0.5rem; }
+		.pre-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: #ff561f; transition: background-color 180ms ease; }
+		.pre-meta.is-settling .pre-dot { background: #feab3e; }
+		.pre-meta.is-locked .pre-dot { background: #34d399; }
+		.pre-meta.is-locked { color: #f4f5f8; }
+		.pre-bar { position: fixed; left: 0; right: 0; bottom: 0; block-size: 2px; background: rgba(255,255,255,0.06); }
+		.pre-bar i { display: block; block-size: 100%; inline-size: 0%; background: linear-gradient(90deg, #ff561f, #feab3e); }
+	</style>
+
+	<link rel="stylesheet" href="./assets/showcase/style.css?v=7" />
+</head>
+<body>
+	<!-- Fixed Full-Screen WebGL2 3DGS Stage -->
+	<canvas id="glCanvas" aria-hidden="true"></canvas>
+	<div class="stage-vignette" aria-hidden="true"></div>
+	<div class="stage-grain" aria-hidden="true"></div>
+
+	<!-- Act III 3D-Projected Semantic Reticles -->
+	<div class="reticle-layer" id="reticleLayer" aria-hidden="true"></div>
+
+	<!-- Optional drag surface strictly active in settled Act III -->
+	<div class="room-drag-surface" id="roomDragSurface" aria-hidden="true"></div>
+
+	<!-- Desktop Optical Viewfinder Cursor -->
+	<div class="cursor-dot" id="cursorDot" aria-hidden="true"></div>
+	<div class="cursor-frame" id="cursorFrame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+
+	<!-- Guaranteed >= 2.0s AF Bellows Hunting Preloader (from loader-long.html) -->
+	<div id="preloader" role="status" aria-live="polite" aria-label="Loading SplatSafe exhibition">
+		<div class="pre-inner">
+			<div class="pre-svg-wrap" id="preSvgWrap">
+				<svg id="preSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+					<defs>
+						<clipPath id="pre-big-clip">
+							<ellipse id="preClipBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" />
+						</clipPath>
+						<filter id="pre-blur" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+							<feGaussianBlur id="preBlurNode" stdDeviation="30" />
+						</filter>
+					</defs>
+					<g id="preSplats" style="isolation: isolate;" filter="url(#pre-blur)">
+						<ellipse id="preBig" cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+						<ellipse id="preSmall" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+						<g clip-path="url(#pre-big-clip)">
+							<ellipse id="preOverlap" cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" />
+						</g>
+					</g>
+					<g id="preBrackets" fill="none" stroke="#cbcfd6" stroke-width="5.5" stroke-linecap="butt" stroke-linejoin="miter" opacity="0">
+						<g id="preTL"><path d="M 200.75 324.5 L 200.75 200.75 L 324.5 200.75" /></g>
+						<g id="preTR"><path d="M 675.5 200.75 L 799.25 200.75 L 799.25 324.5" /></g>
+						<g id="preBL"><path d="M 200.75 675.5 L 200.75 799.25 L 324.5 799.25" /></g>
+						<g id="preBR"><path d="M 675.5 799.25 L 799.25 799.25 L 799.25 675.5" /></g>
+					</g>
+				</svg>
+			</div>
+			<div class="pre-meta" id="preMeta">
+				<span class="pre-status"><i class="pre-dot"></i><span id="preStatus">AF · HUNTING</span></span>
+				<span id="prePct">00%</span>
+			</div>
+		</div>
+		<div class="pre-bar"><i id="preBarFill"></i></div>
+	</div>
+
+	<!-- Minimal Floating Header -->
+	<header class="site-header">
+		<a class="brand" href="#act-plane" aria-label="SplatSafe Home">
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" aria-hidden="true">
+				<defs><clipPath id="hdr-c"><ellipse cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" /></clipPath></defs>
+				<rect width="1000" height="1000" fill="#0b0c11" />
+				<g fill="none" stroke="#cbcfd6" stroke-width="28"><path d="M200.75 330V200.75H330M670 200.75H799.25V330M200.75 670V799.25H330M670 799.25H799.25V670" /></g>
+				<ellipse cx="522.3" cy="479.7" rx="213" ry="136" transform="rotate(45 522.3 479.7)" fill="#ff561f" />
+				<ellipse cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#fe8737" />
+				<g clip-path="url(#hdr-c)"><ellipse cx="427.8" cy="574.5" rx="129.5" ry="83" transform="rotate(45 427.8 574.5)" fill="#feab3e" /></g>
+			</svg>
+			<span>SplatSafe</span>
+		</a>
+
+		<div class="header-controls" role="group" aria-label="Showcase Controls">
+			<button type="button" class="hdr-btn" id="motionToggleBtn">Pause</button>
+			<button type="button" class="hdr-btn" data-replay>Replay</button>
+			<span class="hdr-sep" aria-hidden="true"></span>
+			<a class="hdr-btn is-lang" href="./zh.html" lang="zh-CN">中文</a>
+		</div>
+	</header>
+
+	<!-- Right-Edge 3-Chapter Progress Rail -->
+	<nav class="chapter-rail" aria-label="Chapters">
+		<button type="button" class="rail-jump is-active" aria-current="step">
+			<span class="rail-label">01 Plane</span>
+			<span class="rail-tick" aria-hidden="true"></span>
+		</button>
+		<button type="button" class="rail-jump">
+			<span class="rail-label">02 Model</span>
+			<span class="rail-tick" aria-hidden="true"></span>
+		</button>
+		<button type="button" class="rail-jump">
+			<span class="rail-label">03 Audit</span>
+			<span class="rail-tick" aria-hidden="true"></span>
+		</button>
+	</nav>
+
+	<main>
+		<!-- ACT I: Flat 3DGS Plane (ZERO buttons in hero — pure exhibition) -->
+		<section class="act" id="act-plane" aria-label="Opening">
+			<div class="hero-copy">
+				<div class="kicker">3D Gaussian Splatting</div>
+				<h1 class="hero-title">
+					<span class="line-mask"><span class="line-inner">Scan a room.</span></span>
+					<span class="line-mask"><span class="line-inner">See every risk</span></span>
+					<span class="line-mask"><span class="line-inner"><span class="serif-accent">in space.</span></span></span>
+				</h1>
+				<p class="hero-sub">Phone video reconstructed into 3D Gaussians for spatial fire hazard review.</p>
+			</div>
+
+			<div class="hero-foot">
+				<div class="hero-meta">
+					<span id="planeChip">PLANE · 10,000 SPLATS</span>
+					<span><strong>WebGL 2</strong> Live</span>
+				</div>
+				<div class="scroll-cue">
+					<span class="scroll-track" aria-hidden="true"><i></i></span>
+					<span>Scroll to enter</span>
+				</div>
+			</div>
+		</section>
+
+		<!-- ACT II: Sparse Sphere Field -> Precision 3DGS Architectural Model -->
+		<section class="act" id="act-field" aria-label="Reconstruction">
+			<div class="beat-layer">
+				<article class="beat" id="beatFieldA">
+					<span class="beat-idx">01 / Sparse Field</span>
+					<h2 class="beat-title">Light captured as<br /><em>loose spheres.</em></h2>
+					<p class="beat-desc">Low-density Gaussians suspend color and volume before structure settles.</p>
+				</article>
+				<article class="beat" id="beatFieldB">
+					<span class="beat-idx">02 / 3DGS Model</span>
+					<h2 class="beat-title">Precision climbs.<br />Geometry <em>locks.</em></h2>
+					<p class="beat-desc">Dual-pass phone capture aligns camera poses and sharpens every surface.</p>
+				</article>
+			</div>
+
+			<div class="telemetry-row">
+				<span class="telemetry-chip"><i></i><span id="fieldChip">PRECISION · 1,400 SPLATS</span></span>
+				<span>COLMAP · Splatfacto</span>
+			</div>
+		</section>
+
+		<!-- ACT III: Distant Ellipsoids -> Full Room -> Volumetric Semantic Scan -->
+		<section class="act" id="act-room" aria-label="Semantic Audit">
+			<div class="beat-layer">
+				<article class="beat" id="beatRoomA">
+					<span class="beat-idx">03 / Room Assembly</span>
+					<h2 class="beat-title">Ellipsoids converge<br />from <em>every angle.</em></h2>
+					<p class="beat-desc">Oriented splats fly inward to assemble walls, desk, egress, and clutter.</p>
+				</article>
+				<article class="beat" id="beatRoomB">
+					<span class="beat-idx">04 / Semantic Audit</span>
+					<h2 class="beat-title">Objects tagged.<br />Hazards <em>isolated.</em></h2>
+					<p class="beat-desc">An optical scan shifts neutral walls to slate and highlights candidate risks. Drag to inspect.</p>
+				</article>
+			</div>
+
+			<div class="telemetry-row">
+				<span class="telemetry-chip" id="roomChipWrap"><i></i><span id="roomChip">ELLIPSOIDS CONVERGING</span></span>
+				<div class="semantic-legend" id="semanticLegend" role="group" aria-label="Semantic classes"></div>
+			</div>
+		</section>
+
+		<!-- Closing Endplate with Real M1 Benchmarks -->
+		<section class="endplate" id="act-end" aria-label="Project Summary">
+			<div class="endplate-inner">
+				<div>
+					<h2 class="endplate-title">
+						Frame the room.
+						<span class="serif-accent">Keep it safe.</span>
+					</h2>
+					<p class="endplate-note">
+						Measured locally on the M1 Room dataset (Mip-NeRF 360 holdout views) using Splatfacto.
+						Object detections are candidate markers designed strictly to assist human review.
+					</p>
+				</div>
+
+				<div class="metrics-grid" aria-label="M1 Measured Benchmarks">
+					<div class="metric-cell">
+						<span class="metric-num" data-count="30.74" data-decimals="2">30.74<small>dB</small></span>
+						<span class="metric-label">PSNR · M1 Holdout</span>
+					</div>
+					<div class="metric-cell">
+						<span class="metric-num" data-count="0.9264" data-decimals="4">0.9264</span>
+						<span class="metric-label">SSIM · Structural</span>
+					</div>
+					<div class="metric-cell">
+						<span class="metric-num" data-count="467902" data-decimals="0">467,902</span>
+						<span class="metric-label">Gaussian Splats</span>
+					</div>
+					<div class="metric-cell">
+						<span class="metric-num" data-count="8000" data-decimals="0">8,000</span>
+						<span class="metric-label">Training Steps</span>
+					</div>
+				</div>
+
+				<div class="endplate-actions">
+					<button type="button" class="btn-primary" data-replay>Replay Intro</button>
+					<a class="btn-ghost" href="./zh.html" lang="zh-CN">中文展示版</a>
+					<a class="btn-ghost" href="./loader-long.html">AF Loader Lab</a>
+				</div>
+			</div>
+
+			<footer class="site-footer">
+				<span>SplatSafe · Detection markers assist human review only</span>
+				<div class="footer-links">
+					<a href="./icon-editor.html">Icon Editor</a>
+					<a href="./loader-short.html">AF Short</a>
+					<a href="./loader-long.html">AF Bellows</a>
+					<a href="./M2-capture.html">Field Card</a>
+				</div>
+			</footer>
+		</section>
+	</main>
+
+	<!-- Deferred local vendor scripts + ES module entrypoint -->
+	<script defer src="./assets/vendor/gsap.min.js"></script>
+	<script defer src="./assets/vendor/ScrollTrigger.min.js"></script>
+	<script defer src="./assets/vendor/lenis.min.js"></script>
+	<script type="module" src="./assets/showcase/main.js?v=7"></script>
+</body>
+</html>
