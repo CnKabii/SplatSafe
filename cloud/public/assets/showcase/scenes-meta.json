@@ -1,0 +1,91 @@
+{
+  "act3Count": 96960,
+  "act3Source": "Poly Haven CC0 glTF + 1K PBR + Voxel-Traced AO/Shadows",
+  "semanticItems": [
+    {
+      "id": 1,
+      "tone": "hazard",
+      "en": {
+        "name": "POWER STRIP",
+        "status": "HAZARD"
+      },
+      "zh": {
+        "name": "排插过载",
+        "status": "危险隐患"
+      },
+      "pos": [
+        1.197,
+        0.668,
+        -0.975
+      ]
+    },
+    {
+      "id": 2,
+      "tone": "hazard",
+      "en": {
+        "name": "KETTLE & BOXES",
+        "status": "HAZARD"
+      },
+      "zh": {
+        "name": "电水壶与纸箱",
+        "status": "危险隐患"
+      },
+      "pos": [
+        -1.42,
+        0.445,
+        0.818
+      ]
+    },
+    {
+      "id": 3,
+      "tone": "safe",
+      "en": {
+        "name": "EXTINGUISHER",
+        "status": "SAFE · CLEAR"
+      },
+      "zh": {
+        "name": "灭火器",
+        "status": "正常可用"
+      },
+      "pos": [
+        1.843,
+        0.378,
+        -0.025
+      ]
+    },
+    {
+      "id": 4,
+      "tone": "safe",
+      "en": {
+        "name": "EGRESS DOOR",
+        "status": "CLEAR PATH"
+      },
+      "zh": {
+        "name": "疏散门通道",
+        "status": "畅通无阻"
+      },
+      "pos": [
+        2.008,
+        1.18,
+        0.712
+      ]
+    },
+    {
+      "id": 5,
+      "tone": "nominal",
+      "en": {
+        "name": "WORKSTATION",
+        "status": "NOMINAL"
+      },
+      "zh": {
+        "name": "电脑工作站",
+        "status": "状态正常"
+      },
+      "pos": [
+        0.471,
+        1.05,
+        -1.278
+      ]
+    }
+  ]
+}

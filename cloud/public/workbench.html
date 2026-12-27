@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+	<meta name="theme-color" content="#07080c" />
+	<title>SplatSafe（燧境）— 空间检视工作台</title>
+	<meta name="description" content="基于 3D 高斯泼溅的室内消防隐患客观检视工作台。" />
+	<link rel="icon" type="image/svg+xml" href="./assets/splatsafe-logo.svg" />
+	<link rel="preload" href="./assets/fonts/space-grotesk-normal-700.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="preload" href="./assets/fonts/ibm-plex-mono-normal-400.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="stylesheet" href="./assets/fonts/fonts.css" />
+	<link rel="stylesheet" href="./assets/fonts/fonts-zh.css" />
+	<link rel="stylesheet" href="./assets/workbench/stitch.css?v=5" />
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+	<div class="min-h-screen flex flex-col justify-between">
+
+		<!-- Minimal Floating Top Header -->
+		<header class="sticky top-0 z-30 w-full px-gutter-lg md:px-page-margin py-gutter-md md:py-gutter-lg bg-surface/80 backdrop-blur-md">
+			<div class="max-w-6xl mx-auto flex items-center justify-between gap-gutter-sm md:gap-gutter-lg">
+				<a id="brandLink" href="./zh.html" class="inline-flex items-center gap-gutter-sm md:gap-gutter-md min-h-[44px] min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary rounded">
+					<img src="./assets/splatsafe-logo.svg" alt="SplatSafe" width="28" height="28" class="w-6 h-6 md:w-7 md:h-7 rounded-sm border border-outline shrink-0" />
+					<span id="brandTitle" class="font-display text-label-sm md:text-label-lg tracking-widest uppercase text-on-surface truncate">SplatSafe · 燧境</span>
+				</a>
+
+				<div class="flex items-center gap-gutter-xs md:gap-gutter-sm shrink-0">
+					<button
+						id="btnGuide"
+						type="button"
+						class="inline-flex items-center gap-gutter-xs md:gap-gutter-sm min-h-[44px] px-gutter-md md:px-gutter-lg rounded-full bg-surface-container border border-outline text-on-surface hover:border-secondary transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+					></button>
+
+					<button
+						id="btnLang"
+						type="button"
+						aria-label="Switch language"
+						class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] px-gutter-sm md:px-gutter-md rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline font-label text-label-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+					>EN</button>
+
+					<button
+						id="btnSettings"
+						type="button"
+						popovertarget="settingsPopover"
+						aria-expanded="false"
+						aria-controls="settingsPopover"
+						aria-label="Settings"
+						class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
+					></button>
+				</div>
+			</div>
+		</header>
+
+		<!-- Main Workbench Canvas -->
+		<main class="flex-1 w-full max-w-6xl mx-auto px-gutter-lg md:px-page-margin pt-gutter-xl md:pt-section pb-gutter-xl md:pb-section flex flex-col gap-8 md:gap-section">
+
+			<!-- Centered Hero & Command Pill -->
+			<section class="flex flex-col items-center text-center gap-gutter-lg md:gap-gutter-xl pt-gutter-xs md:pt-gutter-xl">
+				<h1 id="heroTitle" class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface text-balance max-w-2xl"></h1>
+
+				<form id="searchForm" autocomplete="off" class="w-full max-w-2xl">
+					<div id="commandPill" class="relative flex items-center gap-gutter-xs md:gap-gutter-sm p-gutter-xs md:pl-gutter-sm rounded-full bg-surface-container border border-outline hover:border-silver focus-within:border-primary transition-colors duration-state-change">
+						<button
+							id="cmdNewBtn"
+							type="button"
+							aria-label="New scan"
+							class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high shrink-0 transition-colors duration-state-change"
+						></button>
+
+						<label for="cmdSearch" id="cmdSearchLabel" class="sr-only">Search</label>
+						<input
+							id="cmdSearch"
+							type="search"
+							class="w-full min-w-0 bg-transparent border-0 text-on-surface placeholder:text-ink-muted font-body text-body-md focus:ring-0 focus:outline-none py-gutter-xs md:py-gutter-sm"
+						/>
+
+						<button
+							id="cmdGoBtn"
+							type="submit"
+							aria-label="Open 3D workspace"
+							class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full bg-primary text-on-primary hover:bg-fire-hi shrink-0 transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+						></button>
+					</div>
+				</form>
+
+				<!-- 3 Photographic Capability Cards (Clean, no permanent reticle ticks) -->
+				<div id="capGrid" class="w-full flex md:grid md:grid-cols-3 overflow-x-auto md:overflow-visible no-scrollbar snap-x snap-mandatory gap-gutter-md md:gap-gutter-lg pt-gutter-xs md:pt-gutter-md text-left -mx-gutter-lg px-gutter-lg md:mx-0 md:px-0"></div>
+			</section>
+
+			<!-- Clean Spaces Section (Heading only — no cloud tab, no filter icon) -->
+			<section class="flex flex-col gap-gutter-lg md:gap-gutter-xl">
+				<div class="flex items-center justify-between gap-gutter-md">
+					<div class="inline-flex items-center gap-gutter-sm text-on-surface">
+						<span id="spacesHeadingIcon" class="text-primary inline-flex"></span>
+						<h2 id="spacesHeadingText" class="font-title text-title-md text-on-surface"></h2>
+					</div>
+					<button
+						id="btnRestoreSamples"
+						type="button"
+						hidden
+						class="font-label text-label-sm text-ink-muted hover:text-on-surface transition-colors duration-state-change px-gutter-sm py-gutter-xs rounded-full border border-outline-variant hover:border-outline"
+					></button>
+				</div>
+
+				<!-- 3-Column Space Cards Grid (Includes live uploading & Gaussian modeling cards) -->
+				<div id="spaceGrid" class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg md:gap-gutter-xl items-stretch"></div>
+			</section>
+
+		</main>
+
+		<!-- Minimal Footer -->
+		<footer class="w-full px-gutter-lg md:px-page-margin py-gutter-lg md:py-gutter-xl border-t border-outline-variant">
+			<div class="max-w-6xl mx-auto flex items-center justify-between gap-gutter-md">
+				<span id="footerDesktop" class="hidden md:inline font-label text-label-sm text-ink-muted tracking-wider"></span>
+				<span id="footerMobile" class="md:hidden font-label text-label-sm text-ink-muted tracking-wider"></span>
+				<div class="flex items-center gap-gutter-xs md:gap-gutter-sm shrink-0">
+					<a id="linkCapture" href="./M2-capture.html" aria-label="Capture card" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change"></a>
+					<a id="linkShowcase" href="./zh.html" aria-label="Showcase" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change"></a>
+				</div>
+			</div>
+		</footer>
+
+	</div>
+
+	<!-- Stitch v2 Compact Settings Popover (Desktop top-right) / Bottom Sheet Drawer (Mobile) -->
+	<div id="settingsPopover" popover="auto" role="dialog" aria-labelledby="settingsTitle" class="ss-settings-popover">
+		<div class="relative w-full rounded-t-xl md:rounded-xl bg-surface-container/95 backdrop-blur-md border-t md:border border-outline p-gutter-xl pb-8 md:pb-gutter-xl flex flex-col gap-gutter-lg shadow-2xl">
+			<!-- Mobile drag handle -->
+			<div class="w-10 h-1 rounded-full bg-outline mx-auto md:hidden shrink-0" aria-hidden="true"></div>
+			<!-- Desktop optical viewfinder corners -->
+			<span class="hidden md:block pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-silver opacity-80" aria-hidden="true"></span>
+			<span class="hidden md:block pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-silver opacity-80" aria-hidden="true"></span>
+			<span class="hidden md:block pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-silver opacity-80" aria-hidden="true"></span>
+			<span class="hidden md:block pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r border-silver opacity-80" aria-hidden="true"></span>
+
+			<!-- Popover Header -->
+			<div class="flex items-center justify-between gap-gutter-sm pb-gutter-md border-b border-outline-variant">
+				<div class="flex items-center gap-gutter-sm min-w-0">
+					<h2 id="settingsTitle" class="font-title text-title-md text-on-surface"></h2>
+					<span id="settingsGuestBadge" class="px-gutter-sm py-0.5 rounded-full bg-surface border border-outline-variant font-label text-label-sm font-medium text-ink-muted tracking-wider whitespace-nowrap"></span>
+				</div>
+				<button id="btnCloseSettings" type="button" aria-label="Close" class="inline-flex items-center justify-center w-[44px] h-[44px] -mr-2 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change"></button>
+			</div>
+
+			<!-- 3 Compact Preferences -->
+			<div class="flex flex-col gap-gutter-sm">
+				<div class="flex items-center justify-between gap-gutter-sm min-h-[48px] px-gutter-xs">
+					<span id="prefLangLabel" class="inline-flex items-center gap-gutter-sm text-on-surface-variant font-body text-body-md"></span>
+					<div class="inline-flex items-center rounded-full bg-surface border border-outline-variant p-0.5" role="group" aria-label="Language">
+						<button id="prefLangZh" type="button" aria-pressed="true" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change">中文</button>
+						<button id="prefLangEn" type="button" aria-pressed="false" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-label text-label-sm transition-colors duration-state-change">EN</button>
+					</div>
+				</div>
+
+				<div class="flex items-center justify-between gap-gutter-sm min-h-[48px] px-gutter-xs">
+					<span id="prefQualityLabel" class="inline-flex items-center gap-gutter-sm text-on-surface-variant font-body text-body-md"></span>
+					<div class="inline-flex items-center rounded-full bg-surface border border-outline-variant p-0.5" role="group" aria-label="Splat render">
+						<button id="prefQualityEco" type="button" aria-pressed="false" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+						<button id="prefQualityHd" type="button" aria-pressed="true" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+					</div>
+				</div>
+
+				<div class="flex items-center justify-between gap-gutter-sm min-h-[48px] px-gutter-xs">
+					<span id="prefUnitLabel" class="inline-flex items-center gap-gutter-sm text-on-surface-variant font-body text-body-md"></span>
+					<div class="inline-flex items-center rounded-full bg-surface border border-outline-variant p-0.5" role="group" aria-label="Units">
+						<button id="prefUnitM" type="button" aria-pressed="true" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+						<button id="prefUnitCm" type="button" aria-pressed="false" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+					</div>
+				</div>
+			</div>
+
+			<!-- Restrained Single-Row Cloud Verification Card -->
+			<div class="pt-gutter-md border-t border-outline-variant">
+				<div id="settingsCloudCard" class="w-full rounded-lg bg-surface/65 border border-outline-variant px-gutter-lg py-gutter-md"></div>
+			</div>
+		</div>
+	</div>
+
+	<!-- New Project / Video Upload Dialog (<dialog closedby="any">) -->
+	<dialog id="scanDialog" closedby="any" aria-labelledby="scanDialogTitle" class="ss-dialog">
+		<div class="relative w-full rounded-t-xl md:rounded-xl bg-surface-container/95 backdrop-blur-md border-t md:border border-outline p-gutter-lg md:p-gutter-xl text-on-surface shadow-2xl flex flex-col gap-gutter-lg">
+			<div class="w-10 h-1 rounded-full bg-outline mx-auto md:hidden shrink-0" aria-hidden="true"></div>
+
+			<header class="flex items-center justify-between gap-gutter-md pb-gutter-md border-b border-outline-variant">
+				<div class="flex items-center gap-gutter-md min-w-0">
+					<img src="./assets/splatsafe-logo.svg" alt="SplatSafe" width="24" height="24" class="w-6 h-6 rounded-sm border border-outline shrink-0" />
+					<div class="min-w-0">
+						<h2 id="scanDialogTitle" class="font-title text-title-md text-on-surface truncate"></h2>
+						<p id="scanDialogSub" class="font-label text-[11px] text-ink-muted tracking-wider"></p>
+					</div>
+				</div>
+				<button id="btnCloseScan" type="button" aria-label="Close" class="inline-flex items-center justify-center w-[44px] h-[44px] -mr-2 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change shrink-0"></button>
+			</header>
+
+			<div class="grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-full bg-surface border border-outline-variant" role="group" aria-label="Project mode">
+				<button id="scanModeDemo" type="button" aria-pressed="true" class="min-h-[38px] px-gutter-sm rounded-full bg-surface-container-high border border-outline text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+				<button id="scanModeCloud" type="button" aria-pressed="false" class="min-h-[38px] px-gutter-sm rounded-full border border-transparent text-on-surface-variant hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+			</div>
+
+			<div id="scanDemoPanel" class="flex items-start gap-gutter-md p-gutter-md rounded-lg bg-surface/70 border border-outline-variant">
+				<span id="scanDemoIcon" class="text-secondary shrink-0 mt-0.5 inline-flex"></span>
+				<div class="text-left">
+					<p id="scanDemoBanner" class="font-body text-body-md text-on-surface"></p>
+					<p id="scanDemoBannerSub" class="font-body text-label-sm text-on-surface-variant mt-gutter-xs"></p>
+				</div>
+			</div>
+
+			<div id="scanCloudPanel" hidden class="flex flex-col gap-gutter-md">
+				<div class="flex flex-col gap-gutter-xs">
+					<label id="scanNameLabel" for="scanNameInput" class="font-body text-label-sm text-on-surface-variant"></label>
+					<input id="scanNameInput" type="text" maxlength="64" class="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface border border-outline-variant focus:border-primary focus:ring-0 focus:outline-none text-on-surface font-body text-body-md" />
+				</div>
+
+				<div id="scanDropzone" class="relative rounded-lg border border-dashed border-outline hover:border-primary bg-surface/70 p-gutter-lg flex flex-col items-center text-center gap-gutter-sm transition-colors duration-state-change cursor-pointer">
+					<input id="scanFileInput" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" aria-label="Select video" class="absolute inset-0 opacity-0 cursor-pointer" />
+					<span id="scanDropIcon" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-surface-container-high border border-outline-variant text-primary"></span>
+					<p id="scanDropTitle" class="font-title text-title-md text-on-surface"></p>
+					<p id="scanDropMeta" class="font-body text-label-sm text-on-surface-variant"></p>
+					<div id="scanFilePill" hidden class="inline-flex items-center gap-gutter-sm max-w-full px-gutter-md py-gutter-xs rounded-full bg-surface-container-high border border-outline-variant font-label text-label-sm text-on-surface tabular-nums">
+						<span class="w-2 h-2 rounded-full bg-safe shrink-0" aria-hidden="true"></span>
+						<span id="scanFileName" class="truncate"></span>
+					</div>
+				</div>
+
+				<div id="scanErrBanner" hidden class="p-gutter-md rounded-lg bg-error/10 border border-error/50 font-body text-body-md text-error"></div>
+				<div id="scanTurnstileSlot" class="flex justify-center min-h-[68px]"></div>
+			</div>
+
+			<footer class="flex items-center justify-end gap-gutter-md pt-gutter-sm border-t border-outline-variant">
+				<button id="btnScanCancel" type="button" class="min-h-[44px] px-gutter-lg rounded-full bg-surface-container-high border border-outline-variant text-on-surface hover:border-outline font-body text-body-md transition-colors duration-state-change"></button>
+				<button id="btnScanSubmit" type="button" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-xl rounded-full bg-primary text-on-primary hover:bg-fire-hi font-body text-label-lg disabled:opacity-50 transition-colors duration-state-change"></button>
+			</footer>
+		</div>
+	</dialog>
+
+	<!-- Rename Dialog -->
+	<dialog id="renameDialog" closedby="any" aria-labelledby="renameDialogTitle" class="ss-dialog">
+		<form id="renameForm" class="w-full max-w-sm mx-auto rounded-t-xl md:rounded-xl bg-surface-container/95 backdrop-blur-md border-t md:border border-outline p-gutter-xl text-on-surface shadow-2xl flex flex-col gap-gutter-lg">
+			<div class="w-10 h-1 rounded-full bg-outline mx-auto md:hidden shrink-0" aria-hidden="true"></div>
+			<header class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-outline-variant">
+				<h2 id="renameDialogTitle" class="font-title text-title-md text-on-surface"></h2>
+				<button id="btnCloseRename" type="button" aria-label="Close" class="inline-flex items-center justify-center w-[40px] h-[40px] -mr-2 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"></button>
+			</header>
+			<input id="renameInput" type="text" maxlength="64" required class="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface border border-outline-variant focus:border-primary focus:ring-0 focus:outline-none text-on-surface font-body text-body-md" />
+			<footer class="flex items-center justify-end gap-gutter-sm">
+				<button id="btnRenameCancel" type="button" class="min-h-[42px] px-gutter-lg rounded-full bg-surface-container-high border border-outline-variant text-on-surface font-body text-body-md"></button>
+				<button id="btnRenameSave" type="submit" class="min-h-[42px] px-gutter-xl rounded-full bg-primary text-on-primary hover:bg-fire-hi font-body text-label-lg"></button>
+			</footer>
+		</form>
+	</dialog>
+
+	<!-- Delete Confirmation Dialog -->
+	<dialog id="deleteDialog" closedby="any" aria-labelledby="deleteDialogTitle" class="ss-dialog">
+		<div class="w-full max-w-sm mx-auto rounded-t-xl md:rounded-xl bg-surface-container/95 backdrop-blur-md border-t md:border border-outline p-gutter-xl text-on-surface shadow-2xl flex flex-col gap-gutter-lg">
+			<div class="w-10 h-1 rounded-full bg-outline mx-auto md:hidden shrink-0" aria-hidden="true"></div>
+			<header class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-outline-variant">
+				<h2 id="deleteDialogTitle" class="font-title text-title-md text-on-surface"></h2>
+				<button id="btnCloseDelete" type="button" aria-label="Close" class="inline-flex items-center justify-center w-[40px] h-[40px] -mr-2 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"></button>
+			</header>
+			<p id="deleteDialogDesc" class="font-body text-body-md text-on-surface-variant"></p>
+			<footer class="flex items-center justify-end gap-gutter-sm">
+				<button id="btnDeleteCancel" type="button" class="min-h-[42px] px-gutter-lg rounded-full bg-surface-container-high border border-outline-variant text-on-surface font-body text-body-md"></button>
+				<button id="btnDeleteConfirm" type="button" class="min-h-[42px] px-gutter-xl rounded-full bg-error text-on-error hover:opacity-90 font-body text-label-lg"></button>
+			</footer>
+		</div>
+	</dialog>
+
+	<!-- Minimal Floating Guide Coachmark -->
+	<aside id="guideCoachmark" hidden aria-live="polite" class="fixed bottom-gutter-lg inset-x-gutter-lg md:inset-x-auto md:bottom-gutter-xl md:right-page-margin z-40 md:w-[340px] rounded-xl bg-surface-container/95 backdrop-blur-md border border-secondary p-gutter-lg flex flex-col gap-gutter-md shadow-2xl">
+		<div class="flex items-center justify-between gap-gutter-sm">
+			<span id="guidePill" class="font-label text-label-sm text-secondary"></span>
+			<button id="btnGuideSkip" type="button" class="font-body text-label-sm text-on-surface-variant hover:text-on-surface min-h-[32px] px-gutter-sm"></button>
+		</div>
+		<div>
+			<h3 id="guideTitle" class="font-title text-title-md text-on-surface"></h3>
+			<p id="guideBody" class="font-body text-body-md text-on-surface-variant mt-gutter-xs"></p>
+		</div>
+		<div class="flex items-center justify-end gap-gutter-sm">
+			<button id="btnGuideNext" type="button" class="min-h-[40px] px-gutter-lg rounded-full bg-primary text-on-primary hover:bg-fire-hi font-body text-label-sm"></button>
+			<a id="linkGuideEnter" hidden href="./workspace.html" class="inline-flex items-center justify-center min-h-[40px] px-gutter-lg rounded-full bg-primary text-on-primary hover:bg-fire-hi font-body text-label-sm"></a>
+		</div>
+	</aside>
+
+	<script type="module" src="./assets/workbench/workbench-app.js?v=6"></script>
+</body>
+</html>

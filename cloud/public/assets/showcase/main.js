@@ -6,13 +6,13 @@
  *  - 3 pinned ScrollTrigger acts driving WebGL2 SplatEngine uniforms
  *  - 3D->2D semantic reticle projection with viewport clamping & anti-overlap relaxation
  *  - Optional settled-room drag orbit (never hijacks scroll wheel)
- *  - WCAG 2.2.2 Pause/Play motion toggle, Replay Intro, chapter rail, and optical cursor
+ *  - Replay Intro, chapter rail, and optical cursor
  */
 
 import * as THREE from "../vendor/three.module.min.js";
-import { createPreloader } from "./preloader.js?v=7";
-import { SEMANTIC_ITEMS } from "./scenes.js?v=7";
-import { SplatEngine } from "./splat-engine.js?v=7";
+import { createPreloader } from "./preloader.js?v=15";
+import { SEMANTIC_ITEMS } from "./scenes.js?v=14";
+import { SplatEngine } from "./splat-engine.js?v=16";
 
 const isZh = document.documentElement.lang.toLowerCase().startsWith("zh");
 const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21,22 +21,24 @@ const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 
 const COPY = isZh
 	? {
-			pause: "暂停",
-			play: "继续",
 			planeChip: (n) => `平面高斯 · ${n.toLocaleString("zh-CN")}`,
 			fieldChip: (n) => `精密重建 · ${n.toLocaleString("zh-CN")}`,
+			fieldChipPreview: (n) => `预览 · ${n.toLocaleString("zh-CN")} · 高清加载中`,
+			fieldLoading: (p) => `正在加载 3DGS · ${Math.round(p * 100)}%`,
 			roomChipAssemble: "远景椭圆汇聚中",
 			roomChipScan: "语义扫描中",
 			roomChipDone: "语义标注完成 · 2 项隐患 / 3 项正常",
+			roomLoading: (p) => `正在加载房间 · ${Math.round(p * 100)}%`,
 	  }
 	: {
-			pause: "Pause",
-			play: "Play",
 			planeChip: (n) => `PLANE · ${n.toLocaleString("en-US")} SPLATS`,
 			fieldChip: (n) => `PRECISION · ${n.toLocaleString("en-US")} SPLATS`,
+			fieldChipPreview: (n) => `PREVIEW · ${n.toLocaleString("en-US")} · UPGRADING HD`,
+			fieldLoading: (p) => `LOADING 3DGS · ${Math.round(p * 100)}%`,
 			roomChipAssemble: "ELLIPSOIDS CONVERGING",
 			roomChipScan: "SEMANTIC SCAN ACTIVE",
 			roomChipDone: "AUDITED · 2 HAZARD / 3 SAFE",
+			roomLoading: (p) => `LOADING ROOM · ${Math.round(p * 100)}%`,
 	  };
 
 /* ----------------------------------------------------------
@@ -45,7 +47,7 @@ const COPY = isZh
 const preloader = createPreloader({ isZh, prefersReduced });
 const glCanvas = document.getElementById("glCanvas");
 const engine = new SplatEngine(glCanvas, { isMobile: isMobileInit, prefersReduced });
-preloader.setProgress(62);
+preloader.setProgress(22);
 
 // Register GSAP ScrollTrigger & smooth scroll
 const gsap = window.gsap;
@@ -55,11 +57,15 @@ gsap.registerPlugin(ScrollTrigger);
 let lenis = null;
 if (!prefersReduced && typeof window.Lenis === "function") {
 	lenis = new window.Lenis({ lerp: 0.085, smoothWheel: true });
-	lenis.on("scroll", ScrollTrigger.update);
+	lenis.on("scroll", () => {
+		engine.markScrollActivity();
+		ScrollTrigger.update();
+	});
 	gsap.ticker.add((time) => lenis.raf(time * 1000));
 	gsap.ticker.lagSmoothing(0);
 	lenis.stop(); // locked during preloader
 }
+window.addEventListener("scroll", () => engine.markScrollActivity(), { passive: true });
 
 /* ----------------------------------------------------------
  * 2. Prepare Hero Reveal & DOM References
@@ -80,51 +86,59 @@ const semanticLegend = document.getElementById("semanticLegend");
 const roomDragSurface = document.getElementById("roomDragSurface");
 const railButtons = Array.from(document.querySelectorAll(".rail-jump"));
 
-// Build semantic reticle pin & tag nodes dynamically from SEMANTIC_ITEMS
-const reticleNodes = SEMANTIC_ITEMS.map((item) => {
-	const text = isZh ? item.zh : item.en;
+// Build semantic reticle pin & tag nodes dynamically once scenes-meta.json loads
+let reticleNodes = [];
+let legendButtons = [];
 
-	const pin = document.createElement("div");
-	pin.className = "reticle-pin";
-	pin.dataset.tone = item.tone;
-	pin.innerHTML = `<div class="reticle-box"><i></i><i></i><i></i><i></i></div>`;
-
-	const tag = document.createElement("div");
-	tag.className = "reticle-tag";
-	tag.dataset.tone = item.tone;
-	tag.innerHTML = `<span class="tag-dot" aria-hidden="true"></span><span>${text.name}</span><span class="tag-status">${text.status}</span>`;
-
-	reticleLayer.append(pin, tag);
-
-	return {
-		item,
-		pin,
-		tag,
-		anchor: new THREE.Vector3(item.pos[0], item.pos[1], item.pos[2]),
-		diag: item.pos[0] * 0.68 - item.pos[2] * 0.72 + 1.65,
-	};
-});
-
-// Build compact semantic legend buttons
-const legendButtons = [];
-if (semanticLegend) {
-	for (const item of SEMANTIC_ITEMS) {
+function buildSemanticUi(items) {
+	reticleLayer.innerHTML = "";
+	if (semanticLegend) semanticLegend.innerHTML = "";
+	reticleNodes = items.map((item) => {
 		const text = isZh ? item.zh : item.en;
-		const btn = document.createElement("button");
-		btn.type = "button";
-		btn.className = "legend-item";
-		btn.dataset.tone = item.tone;
-		btn.dataset.semId = String(item.id);
-		btn.innerHTML = `<i aria-hidden="true"></i><span>${text.name}</span>`;
-		btn.addEventListener("pointerenter", () => setFocusItem(item.id));
-		btn.addEventListener("pointerleave", () => setFocusItem(0));
-		btn.addEventListener("click", () => {
-			setFocusItem(engine.state.roomFocusId === item.id ? 0 : item.id);
-		});
-		semanticLegend.appendChild(btn);
-		legendButtons.push(btn);
+
+		const pin = document.createElement("div");
+		pin.className = "reticle-pin";
+		pin.dataset.tone = item.tone;
+		pin.innerHTML = `<div class="reticle-box"><i></i><i></i><i></i><i></i></div>`;
+
+		const tag = document.createElement("div");
+		tag.className = "reticle-tag";
+		tag.dataset.tone = item.tone;
+		tag.innerHTML = `<span class="tag-dot" aria-hidden="true"></span><span>${text.name}</span><span class="tag-status">${text.status}</span>`;
+
+		reticleLayer.append(pin, tag);
+
+		return {
+			item,
+			pin,
+			tag,
+			anchor: new THREE.Vector3(item.pos[0], item.pos[1], item.pos[2]),
+			diag: item.pos[0] * 0.68 - item.pos[2] * 0.72 + 1.4,
+		};
+	});
+
+	legendButtons = [];
+	if (semanticLegend) {
+		for (const item of items) {
+			const text = isZh ? item.zh : item.en;
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = "legend-item";
+			btn.dataset.tone = item.tone;
+			btn.dataset.semId = String(item.id);
+			btn.innerHTML = `<i aria-hidden="true"></i><span>${text.name}</span>`;
+			btn.addEventListener("pointerenter", () => setFocusItem(item.id));
+			btn.addEventListener("pointerleave", () => setFocusItem(0));
+			btn.addEventListener("click", () => {
+				setFocusItem(engine.state.roomFocusId === item.id ? 0 : item.id);
+			});
+			semanticLegend.appendChild(btn);
+			legendButtons.push(btn);
+		}
 	}
 }
+
+buildSemanticUi(SEMANTIC_ITEMS);
 
 function setFocusItem(id) {
 	gsap.to(engine.state, { roomFocusId: id, duration: 0.28, ease: "power2.out" });
@@ -142,7 +156,8 @@ let roomInView = false;
 
 function projectReticles() {
 	if (!engine.useWebGL) return;
-	const showLayer = roomInView && engine.state.roomScanActive > 0.2 && engine.state.roomOpacity > 0.25;
+	const roomOp = engine.state.roomFadeIn * engine.state.roomEndFade;
+	const showLayer = roomInView && engine.state.roomScanActive > 0.2 && roomOp > 0.25;
 	reticleLayer.classList.toggle("is-visible", showLayer);
 	if (!showLayer) return;
 
@@ -222,9 +237,10 @@ const tl1 = gsap.timeline({
 	scrollTrigger: {
 		trigger: "#act-plane",
 		start: "top top",
-		end: "+=2200",
+		end: "+=1550",
 		pin: true,
-		scrub: 0.9,
+		anticipatePin: 1,
+		scrub: 0.45,
 		onEnter: () => setActiveChapter(0),
 		onEnterBack: () => setActiveChapter(0),
 		onUpdate: () => {
@@ -236,94 +252,140 @@ const tl1 = gsap.timeline({
 });
 
 tl1
-	// t=0.00..0.28: Hero copy exits, plane begins lifting & sparsifying
-	.to([".hero-copy", ".hero-foot"], { opacity: 0, y: -26, duration: 0.24, ease: "power2.in" }, 0.02)
+	// t=0.02..0.24: Hero copy exits cleanly
+	.to([".hero-copy", ".hero-foot"], { opacity: 0, y: -26, duration: 0.22, ease: "power2.in" }, 0.02)
+	// t=0.03..0.29: Thin out BEFORE full enlargement so icon never clumps
+	.to(st, { planeKeepRatio: 0.055, duration: 0.26, ease: "power3.out" }, 0.03)
+	// t=0.04..0.42: Flat plane lifts into balanced 3D spheres
 	.to(
 		st,
 		{
-			planeKeepRatio: 0.055, // 10,000 -> ~550 balanced spheres (cuts GPU load!)
-			planeSizeMul: 4.6,
+			planeSizeMul: 4.4,
 			planeSphereMode: 1.0,
 			planeDepthSpread: 1.0,
-			duration: 0.36,
+			duration: 0.38,
 			ease: "power2.inOut",
 		},
 		0.04,
 	)
-	// t=0.42..0.96: Camera pushes into the loose spheres while they part radially to open gaps
+	// t=0.42..1.00: Camera pushes forward as spheres begin parting radially
 	.to(
 		st,
 		{
-			planeCamZ: 1.45,
-			planeGapOpen: 1.15,
-			fieldOpacity: 1.0,
-			camBlendAB: 0.42,
-			duration: 0.56,
+			planeCamZ: 2.1,
+			planeGapOpen: 0.88,
+			duration: 0.58,
 			ease: "power2.inOut",
 		},
 		0.42,
 	)
-	.to(st, { planeOpacity: 0.0, camBlendAB: 1.0, duration: 0.24, ease: "power1.out" }, 0.78);
+	// t=0.54..1.00: Layer B backlit sphere field peeks through parting gaps
+	.to(st, { fieldFadeIn: 0.65, duration: 0.46, ease: "power2.inOut" }, 0.54);
+
+function refreshFieldChip() {
+	if (!fieldChip) return;
+	if (engine.activeFieldCount <= 0) {
+		fieldChip.textContent = COPY.fieldLoading(engine.fieldLoadPct || 0);
+	} else if (engine.fieldTier === "lod0") {
+		fieldChip.textContent = COPY.fieldChipPreview(engine.activeFieldCount);
+	} else {
+		fieldChip.textContent = COPY.fieldChip(engine.activeFieldCount);
+	}
+}
+
+function refreshRoomChip() {
+	if (!roomChip) return;
+	if (engine.activeRoomCount <= 0) {
+		roomChip.textContent = COPY.roomLoading(engine.roomLoadPct || 0);
+		roomChipWrap.classList.remove("is-safe");
+	} else if (act3Progress < 0.42) {
+		roomChip.textContent = COPY.roomChipAssemble;
+		roomChipWrap.classList.remove("is-safe");
+	} else if (act3Progress < 0.72) {
+		roomChip.textContent = COPY.roomChipScan;
+		roomChipWrap.classList.remove("is-safe");
+	} else {
+		roomChip.textContent = COPY.roomChipDone;
+		roomChipWrap.classList.add("is-safe");
+	}
+}
 
 // ACT II: Multi-Scale Sphere Field -> Precision Escalation -> 3DGS Architectural Model
 const beat2a = document.getElementById("beatFieldA");
 const beat2b = document.getElementById("beatFieldB");
 
+// Bridge 1->2: fills the exact 100svh slide-in between #act-plane unpin and #act-field pin
+const beat2aGate = { in: 0, out: 1 };
+const renderBeat2a = () => {
+	if (!beat2a) return;
+	beat2a.style.opacity = (beat2aGate.in * beat2aGate.out).toFixed(3);
+	const dy = (1 - beat2aGate.in) * 20 - (1 - beat2aGate.out) * 20;
+	beat2a.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0)`;
+};
+
+const bridge12 = gsap.timeline({
+	scrollTrigger: {
+		trigger: "#act-field",
+		start: "top bottom",
+		end: "top top",
+		scrub: 0.45,
+	},
+});
+
+bridge12
+	.to(st, { planeGapExtra: 1.0, duration: 0.80, ease: "power1.inOut" }, 0.0)
+	.to(st, { planeOpacity: 0.0, duration: 0.72, ease: "power2.inOut" }, 0.0)
+	.to(st, { fieldFadeBoost: 0.35, duration: 0.78, ease: "power1.out" }, 0.0)
+	.to(st, { camBlendAB: 1.0, duration: 1.0, ease: "power1.inOut" }, 0.0)
+	.to(beat2aGate, { in: 1, duration: 0.45, ease: "power2.out", onUpdate: renderBeat2a }, 0.55);
+
 const tl2 = gsap.timeline({
 	scrollTrigger: {
 		trigger: "#act-field",
 		start: "top top",
-		end: "+=2800",
+		end: "+=2500",
 		pin: true,
-		scrub: 0.95,
+		anticipatePin: 1,
+		scrub: 0.5,
 		onEnter: () => setActiveChapter(1),
 		onEnterBack: () => setActiveChapter(1),
-		onUpdate: () => {
-			if (fieldChip && engine.activeFieldCount) {
-				fieldChip.textContent = COPY.fieldChip(engine.activeFieldCount);
-			}
-		},
+		onUpdate: refreshFieldChip,
 	},
 });
 
 tl2
-	// Keep Layer B crisp as we settle onto Act II
-	.to(st, { fieldOpacity: 1.0, camBlendAB: 1.0, camBlendBC: 0.0, duration: 0.06 }, 0.0)
-	// Beat 1: loose multi-scale spheres background (0.00..0.24)
-	.to(beat2a, { opacity: 1, y: 0, duration: 0.16, ease: "power2.out" }, 0.02)
-	.to(beat2a, { opacity: 0, y: -20, duration: 0.14, ease: "power2.in" }, 0.28)
-	// Precision ramp & curved convergence (0.14..0.60) so model settles clearly early
+	// Beat 1 uses multiplicative gate so bridge12 & tl2 never conflict on instant jumps
+	.to(beat2aGate, { out: 0, duration: 0.14, ease: "power2.in", onUpdate: renderBeat2a }, 0.18)
+	// Precision ramp & curved convergence (0.06..0.56) so model settles clearly early
 	.to(
 		st,
 		{
 			fieldPrecision: 1.0,
 			fieldMorph: 1.0,
 			fieldSphereMix: 0.0,
-			fieldColmap: 0.58,
 			fieldYaw: -0.74,
 			fieldPitch: 0.32,
-			fieldDist: isMobileInit ? 7.6 : 5.95,
-			duration: 0.46,
+			fieldDist: isMobileInit ? 8.8 : 5.75,
+			duration: 0.50,
 			ease: "power2.inOut",
 		},
-		0.14,
+		0.06,
 	)
 	// Beat 2: converged high-precision 3DGS architectural study model
-	.to(beat2b, { opacity: 1, y: 0, duration: 0.14, ease: "power2.out" }, 0.46)
+	.to(beat2b, { opacity: 1, y: 0, duration: 0.14, ease: "power2.out" }, 0.40)
 	// Subtle inspection orbit
 	.to(
 		st,
 		{
 			fieldYaw: -0.44,
 			fieldPitch: 0.38,
-			duration: 0.28,
+			duration: 0.30,
 			ease: "power1.inOut",
 		},
-		0.62,
+		0.58,
 	)
-	// Clean exit to obsidian horizon before Act III ellipsoids arrive
-	.to(beat2b, { opacity: 0, y: -18, duration: 0.12, ease: "power2.in" }, 0.86)
-	.to(st, { fieldOpacity: 0.0, fieldColmap: 0.0, camBlendBC: 0.55, duration: 0.16, ease: "power2.inOut" }, 0.85);
+	// Clean text exit before bridge23 sweeps to Act III
+	.to(beat2b, { opacity: 0, y: -18, duration: 0.12, ease: "power2.in" }, 0.86);
 
 // ACT III: Distant Ellipsoids Converge -> Room Scene -> Volumetric Scan -> Semantic Classification
 const beat3a = document.getElementById("beatRoomA");
@@ -335,13 +397,39 @@ let dragPitchOffset = 0;
 let baseRoomYaw = -0.62;
 let baseRoomPitch = 0.35;
 
+// Bridge 2->3: continuous crossfade across the 100svh slide-in between #act-field and #act-room
+const beat3aGate = { in: 0, out: 1 };
+const renderBeat3a = () => {
+	if (!beat3a) return;
+	beat3a.style.opacity = (beat3aGate.in * beat3aGate.out).toFixed(3);
+	const dy = (1 - beat3aGate.in) * 20 - (1 - beat3aGate.out) * 18;
+	beat3a.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0)`;
+};
+
+const bridge23 = gsap.timeline({
+	scrollTrigger: {
+		trigger: "#act-room",
+		start: "top bottom",
+		end: "top top",
+		scrub: 0.45,
+	},
+});
+
+bridge23
+	.to(st, { fieldFadeOut: 0.0, duration: 0.58, ease: "power2.inOut" }, 0.0)
+	.to(st, { camBlendBC: 1.0, duration: 1.0, ease: "power1.inOut" }, 0.0)
+	.to(st, { roomFadeIn: 1.0, duration: 0.62, ease: "power2.out" }, 0.26)
+	.to(st, { roomConvergeIntro: 0.18, duration: 0.70, ease: "power1.out" }, 0.30)
+	.to(beat3aGate, { in: 1, duration: 0.42, ease: "power2.out", onUpdate: renderBeat3a }, 0.58);
+
 const tl3 = gsap.timeline({
 	scrollTrigger: {
 		trigger: "#act-room",
 		start: "top top",
 		end: "+=3400",
 		pin: true,
-		scrub: 0.95,
+		anticipatePin: 1,
+		scrub: 0.5,
 		onEnter: () => {
 			roomInView = true;
 			setActiveChapter(2);
@@ -367,18 +455,7 @@ const tl3 = gsap.timeline({
 			const settled = act3Progress > 0.72;
 			roomDragSurface.classList.toggle("is-active", settled);
 			semanticLegend.classList.toggle("is-visible", act3Progress > 0.68);
-			if (roomChip) {
-				if (act3Progress < 0.42) {
-					roomChip.textContent = COPY.roomChipAssemble;
-					roomChipWrap.classList.remove("is-safe");
-				} else if (act3Progress < 0.72) {
-					roomChip.textContent = COPY.roomChipScan;
-					roomChipWrap.classList.remove("is-safe");
-				} else {
-					roomChip.textContent = COPY.roomChipDone;
-					roomChipWrap.classList.add("is-safe");
-				}
-			}
+			refreshRoomChip();
 			// Keep user's gentle orbit additive to scroll sweep
 			st.roomYaw = baseRoomYaw + dragYawOffset;
 			st.roomPitch = clamp(baseRoomPitch + dragPitchOffset, 0.1, 1.05);
@@ -388,29 +465,24 @@ const tl3 = gsap.timeline({
 
 const orbitProxy = { yaw: -0.62, pitch: 0.35 };
 tl3
-	// Ensure Layer C owns stage
-	.to(st, { fieldOpacity: 0.0, camBlendBC: 1.0, roomOpacity: 1.0, duration: 0.06 }, 0.0)
-	// Beat 1: distant elongated ellipsoids streaming in
-	.to(beat3a, { opacity: 1, y: 0, duration: 0.12, ease: "power2.out" }, 0.02)
+	// Room fade-in & beat3a entrance already handled by bridge23
 	.to(
 		st,
 		{
-			roomConverge: 1.0,
-			roomWireOpacity: 0.30,
-			roomDist: isMobileInit ? 9.6 : 7.85,
-			duration: 0.42,
+			roomConvergeMain: 0.82,
+			roomDist: isMobileInit ? 9.4 : 7.55,
+			duration: 0.40,
 			ease: "power2.out",
 		},
 		0.0,
 	)
-	.to(beat3a, { opacity: 0, y: -18, duration: 0.1, ease: "power2.in" }, 0.38)
+	.to(beat3aGate, { out: 0, duration: 0.1, ease: "power2.in", onUpdate: renderBeat3a }, 0.36)
 	// Volumetric optical scan wave sweeping across the assembled room (0.42..0.74)
 	.to(st, { roomScanActive: 1.0, duration: 0.06 }, 0.41)
 	.to(
 		st,
 		{
-			roomScanPos: 4.4,
-			roomWireOpacity: 0.22,
+			roomScanPos: 4.5,
 			duration: 0.32,
 			ease: "power1.inOut",
 		},
@@ -447,7 +519,7 @@ ScrollTrigger.create({
 			semanticLegend.classList.remove("is-visible");
 			reticleLayer.classList.remove("is-visible");
 		}
-		st.roomOpacity = 1.0 - self.progress * 0.72;
+		st.roomEndFade = 1.0 - self.progress * 0.72;
 	},
 });
 
@@ -500,7 +572,7 @@ roomDragSurface.addEventListener("pointermove", (e) => {
 	const dy = e.clientY - lastY;
 	lastX = e.clientX;
 	lastY = e.clientY;
-	dragYawOffset -= dx * 0.007;
+	dragYawOffset = clamp(dragYawOffset - dx * 0.007, -0.85, 0.85);
 	dragPitchOffset = clamp(dragPitchOffset + dy * 0.005, -0.22, 0.45);
 	st.roomYaw = baseRoomYaw + dragYawOffset;
 	st.roomPitch = clamp(baseRoomPitch + dragPitchOffset, 0.1, 1.05);
@@ -514,59 +586,82 @@ roomDragSurface.addEventListener("pointerup", stopDrag);
 roomDragSurface.addEventListener("pointercancel", stopDrag);
 
 /* ----------------------------------------------------------
- * 6. Chapter Rail Navigation, Pause/Play (WCAG 2.2.2) & Replay
+ * 6. Chapter Rail Navigation & Replay
  * ---------------------------------------------------------- */
-const CHAPTER_TARGETS = ["#act-plane", "#act-field", "#act-room"];
+const CHAPTER_SPECS = [
+	{ selector: "#act-plane", trigger: null, progress: 0 },
+	{ selector: "#act-field", trigger: () => tl2.scrollTrigger, progress: 0.64 },
+	{ selector: "#act-room", trigger: () => tl3.scrollTrigger, progress: 0.82 },
+];
 railButtons.forEach((btn, idx) => {
 	btn.addEventListener("click", () => {
-		const target = document.querySelector(CHAPTER_TARGETS[idx]);
-		if (!target) return;
+		const spec = CHAPTER_SPECS[idx];
+		if (!spec) return;
+		let y = 0;
+		if (idx > 0) {
+			const s = spec.trigger ? spec.trigger() : null;
+			if (s && Number.isFinite(s.start) && Number.isFinite(s.end)) {
+				y = s.start + (s.end - s.start) * spec.progress;
+			} else {
+				const target = document.querySelector(spec.selector);
+				if (!target) return;
+				y = target.getBoundingClientRect().top + window.scrollY;
+			}
+		}
 		if (lenis) {
-			lenis.scrollTo(target, { duration: 1.05 });
+			lenis.scrollTo(y, { duration: 1.05 });
 		} else {
-			target.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
+			window.scrollTo({ top: y, behavior: prefersReduced ? "auto" : "smooth" });
 		}
 	});
 });
 
-// WCAG 2.2.2 Pause / Play toggle (label changes, no aria-pressed)
-const pauseBtn = document.getElementById("motionToggleBtn");
-let isMotionPaused = false;
-if (pauseBtn) {
-	pauseBtn.addEventListener("click", () => {
-		isMotionPaused = !isMotionPaused;
-		engine.setPaused(isMotionPaused);
-		document.body.classList.toggle("is-paused", isMotionPaused);
-		pauseBtn.textContent = isMotionPaused ? COPY.play : COPY.pause;
-	});
-}
+let revealTl = null;
 
 function revealSite() {
+	if (revealTl) {
+		revealTl.kill();
+		revealTl = null;
+	}
+	engine.setPaused(false);
+	engine.renderOnce();
+
 	if (prefersReduced) {
 		preloader.root.style.display = "none";
 		document.documentElement.classList.remove("is-loading");
 		if (lenis) lenis.start();
-		ScrollTrigger.refresh();
+		requestAnimationFrame(() => ScrollTrigger.refresh());
 		return;
 	}
 
-	const tl = gsap.timeline({
+	revealTl = gsap.timeline({
 		onComplete: () => {
 			preloader.root.style.display = "none";
 			document.documentElement.classList.remove("is-loading");
+			revealTl = null;
 			if (lenis) lenis.start();
-			ScrollTrigger.refresh();
+			requestAnimationFrame(() => ScrollTrigger.refresh());
 		},
 	});
 
-	tl.to(preloader.meta, { opacity: 0, y: -12, duration: 0.28, ease: "power2.in" }, 0)
-		.to(preloader.svgWrap, { scale: 3.4, opacity: 0, duration: 0.88, ease: "expo.inOut" }, 0.06)
-		.to(preloader.root, { opacity: 0, duration: 0.52, ease: "power2.out" }, 0.4)
+	revealTl
+		.fromTo(preloader.meta, { opacity: 1, y: 0 }, { opacity: 0, y: -12, duration: 0.28, ease: "power2.in" }, 0)
+		.fromTo(preloader.svgWrap, { scale: 1, opacity: 1 }, { scale: 3.4, opacity: 0, duration: 0.88, ease: "expo.inOut" }, 0.06)
+		.fromTo(preloader.root, { opacity: 1 }, { opacity: 0, duration: 0.52, ease: "power2.out" }, 0.4)
 		.to(heroLines, { yPercent: 0, opacity: 1, duration: 0.88, stagger: 0.08, ease: "expo.out" }, 0.48)
 		.to(heroFades, { opacity: 1, y: 0, duration: 0.68, stagger: 0.06, ease: "power3.out" }, 0.64);
 }
 
 function replayIntro() {
+	if (revealTl) {
+		revealTl.kill();
+		revealTl = null;
+	}
+	gsap.killTweensOf([preloader.root, preloader.svgWrap, preloader.meta, ".hero-copy", ".hero-foot", heroLines, heroFades]);
+	gsap.set(preloader.root, { opacity: 1 });
+	gsap.set(preloader.svgWrap, { scale: 1, opacity: 1 });
+	gsap.set(preloader.meta, { opacity: 1, y: 0 });
+
 	dragYawOffset = 0;
 	dragPitchOffset = 0;
 	setFocusItem(0);
@@ -575,7 +670,14 @@ function replayIntro() {
 		lenis.scrollTo(0, { immediate: true, force: true });
 	}
 	window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-	ScrollTrigger.refresh();
+
+	tl1.progress(0);
+	bridge12.progress(0);
+	tl2.progress(0);
+	bridge23.progress(0);
+	tl3.progress(0);
+	gsap.set([".hero-copy", ".hero-foot"], { opacity: 1, y: 0 });
+
 	Object.assign(st, {
 		planeOpacity: 1.0,
 		planeKeepRatio: 1.0,
@@ -583,26 +685,38 @@ function replayIntro() {
 		planeSphereMode: 0.0,
 		planeDepthSpread: 0.0,
 		planeGapOpen: 0.0,
+		planeGapExtra: 0.0,
 		planeCamZ: 7.4,
-		fieldOpacity: 0.0,
+		fieldFadeIn: 0.0,
+		fieldFadeBoost: 0.0,
+		fieldFadeOut: 1.0,
 		fieldPrecision: 0.0,
 		fieldMorph: 0.0,
 		fieldSphereMix: 1.0,
-		fieldColmap: 0.0,
-		roomOpacity: 0.0,
-		roomConverge: 0.0,
-		roomScanPos: -2.4,
+		roomFadeIn: 0.0,
+		roomEndFade: 1.0,
+		roomConvergeIntro: 0.0,
+		roomConvergeMain: 0.0,
+		roomScanPos: -2.6,
 		roomScanActive: 0.0,
-		roomWireOpacity: 0.0,
 		camBlendAB: 0.0,
 		camBlendBC: 0.0,
 	});
+	beat2aGate.in = 0;
+	beat2aGate.out = 1;
+	renderBeat2a();
+	beat3aGate.in = 0;
+	beat3aGate.out = 1;
+	renderBeat3a();
 	if (!prefersReduced) {
 		gsap.set(heroLines, { yPercent: 108, opacity: 0 });
 		gsap.set(heroFades, { opacity: 0, y: 14 });
 	}
-	preloader.markReady();
-	preloader.run({ minHoldMs: 2000, onReveal: revealSite });
+	setActiveChapter(0);
+	engine.updateCameraAndUniforms();
+	engine.renderOnce();
+	engine.setPaused(true);
+	preloader.run({ minHoldMs: 1550, alreadyReady: true, onReveal: revealSite });
 }
 
 document.querySelectorAll("[data-replay]").forEach((btn) => {
@@ -666,11 +780,21 @@ if (
  * ---------------------------------------------------------- */
 engine.onFrame = projectReticles;
 engine.start();
-preloader.setProgress(86);
+preloader.setProgress(88);
 
+// Preloader waits ONLY for core fonts/scripts (~390 KB) so Act I opens right at 2.0s!
+// Meanwhile, 3DGS LOD0 + compact HD scenes stream sequentially in the background.
 const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
 fontsReady.then(() => {
 	preloader.markReady();
+});
+
+refreshFieldChip();
+refreshRoomChip();
+engine.loadAssets({
+	onMeta: (items) => buildSemanticUi(items),
+	onFieldState: refreshFieldChip,
+	onRoomState: refreshRoomChip,
 });
 
 preloader.run({ minHoldMs: 2000, onReveal: revealSite });

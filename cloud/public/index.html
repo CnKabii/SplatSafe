@@ -42,7 +42,7 @@
 		.pre-bar i { display: block; block-size: 100%; inline-size: 0%; background: linear-gradient(90deg, #ff561f, #feab3e); }
 	</style>
 
-	<link rel="stylesheet" href="./assets/showcase/style.css?v=7" />
+	<link rel="stylesheet" href="./assets/showcase/style.css?v=19" />
 </head>
 <body>
 	<!-- Fixed Full-Screen WebGL2 3DGS Stage -->
@@ -111,7 +111,8 @@
 		</a>
 
 		<div class="header-controls" role="group" aria-label="Showcase Controls">
-			<button type="button" class="hdr-btn" id="motionToggleBtn">Pause</button>
+			<a class="hdr-btn is-cta" href="./workbench.html?lang=en"><span>Workbench</span><svg class="cta-arrow" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.8L8.8 3.2M4.4 3.2h4.4v4.4"/></svg></a>
+			<span class="hdr-sep" aria-hidden="true"></span>
 			<button type="button" class="hdr-btn" data-replay>Replay</button>
 			<span class="hdr-sep" aria-hidden="true"></span>
 			<a class="hdr-btn is-lang" href="./zh.html" lang="zh-CN">中文</a>
@@ -133,6 +134,10 @@
 			<span class="rail-tick" aria-hidden="true"></span>
 		</button>
 	</nav>
+
+	<aside class="sim-notice" aria-label="Simulation notice">
+		Demo 3DGS scenes (Mip-NeRF 360 &amp; PBR-baked room) · <a href="./workbench.html?lang=en">Open Workbench &#8599;</a>
+	</aside>
 
 	<main>
 		<!-- ACT I: Flat 3DGS Plane (ZERO buttons in hero — pure exhibition) -->
@@ -235,20 +240,17 @@
 				</div>
 
 				<div class="endplate-actions">
-					<button type="button" class="btn-primary" data-replay>Replay Intro</button>
+					<a class="btn-primary" href="./workbench.html?lang=en">Open Workbench</a>
+					<button type="button" class="btn-ghost" data-replay>Replay Intro</button>
 					<a class="btn-ghost" href="./zh.html" lang="zh-CN">中文展示版</a>
-					<a class="btn-ghost" href="./loader-long.html">AF Loader Lab</a>
 				</div>
 			</div>
 
 			<footer class="site-footer">
 				<span>SplatSafe · Detection markers assist human review only</span>
 				<div class="footer-links">
-					<a href="./icon-editor.html">Icon Editor</a>
-					<a href="./loader-short.html">AF Short</a>
-					<a href="./loader-long.html">AF Bellows</a>
+					<a href="./workbench.html?lang=en">Workbench</a>
 					<a href="./M2-capture.html">Field Card</a>
-					<a href="./console.html">Cloud Console</a>
 				</div>
 			</footer>
 		</section>
@@ -258,6 +260,6 @@
 	<script defer src="./assets/vendor/gsap.min.js"></script>
 	<script defer src="./assets/vendor/ScrollTrigger.min.js"></script>
 	<script defer src="./assets/vendor/lenis.min.js"></script>
-	<script type="module" src="./assets/showcase/main.js?v=7"></script>
+	<script type="module" src="./assets/showcase/main.js?v=19"></script>
 </body>
 </html>

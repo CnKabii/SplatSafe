@@ -1,15 +1,15 @@
 /**
- * WebGL2 Three.js Instanced 3D Gaussian Splatting Engine for SplatSafe.
- * Renders 3 dedicated, hardware-accelerated GLSL ShaderMaterial layers:
+ * True WebGL2 EWA 3D Gaussian Splatting Engine for SplatSafe.
  *   - Layer A: Flat 3DGS exhibition plane -> enlarged sparse 3D spheres -> radial gap unveil
- *   - Layer B: Multi-scale sphere field -> precision 3DGS architectural study model + COLMAP frustums
- *   - Layer C: Distant ellipsoids -> full cutaway room -> volumetric scan -> semantic classification
- * Includes dynamic GPU instanceCount throttling, visibilitychange pausing, WCAG pause toggle,
- * and a minimal Canvas 2D fallback if WebGL is unavailable.
+ *   - Layer B: DataTexture EWA 3DGS room morphing smoothly from backlit multi-scale spheres
+ *   - Layer C: DataTexture EWA 3DGS architectural audit room converging from distant streaking
+ *              ellipsoids with diagonal volumetric optical scan & semantic hazard isolation
+ * Uses exact 3D->2D covariance projection (Σ' = J W Σ W^T J^T + 0.3 I), eigen decomposition,
+ * premultiplied alpha blending, and fast 16-bit counting depth sort back-to-front.
  */
 
 import * as THREE from "../vendor/three.module.min.js";
-import { buildPlaneData, buildFieldData, buildRoomData } from "./scenes.js?v=7";
+import { buildPlaneData, loadSplatBinary, SEMANTIC_ITEMS } from "./scenes.js?v=14";
 
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 
@@ -21,6 +21,91 @@ function makeBaseQuadGeo() {
 	);
 	geo.setIndex([0, 1, 2, 0, 2, 3]);
 	return geo;
+}
+
+function makeDataTexFloat(data, w, h) {
+	const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
+	tex.minFilter = THREE.NearestFilter;
+	tex.magFilter = THREE.NearestFilter;
+	tex.wrapS = THREE.ClampToEdgeWrapping;
+	tex.wrapT = THREE.ClampToEdgeWrapping;
+	tex.generateMipmaps = false;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+function makeDataTexU8(data, w, h) {
+	const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+	tex.minFilter = THREE.NearestFilter;
+	tex.magFilter = THREE.NearestFilter;
+	tex.wrapS = THREE.ClampToEdgeWrapping;
+	tex.wrapT = THREE.ClampToEdgeWrapping;
+	tex.generateMipmaps = false;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+function makeDummyTexFloat() {
+	return makeDataTexFloat(new Float32Array(4), 1, 1);
+}
+
+function makeDummyTexU8() {
+	return makeDataTexU8(new Uint8Array(4), 1, 1);
+}
+
+/** Fast O(N) 16-bit counting depth sort (back-to-front for alpha compositing) */
+function createSorter(maxCount) {
+	const BUCKETS = 65536;
+	const counts = new Uint32Array(BUCKETS);
+	const depths = new Float32Array(maxCount);
+	const sorted = new Float32Array(maxCount);
+	return {
+		counts,
+		depths,
+		sorted,
+		sort(positions, activeCount, camPos, camFwd) {
+			const n = activeCount;
+			const fx = camFwd.x;
+			const fy = camFwd.y;
+			const fz = camFwd.z;
+			const cx = camPos.x;
+			const cy = camPos.y;
+			const cz = camPos.z;
+
+			let dMin = Infinity;
+			let dMax = -Infinity;
+			for (let i = 0; i < n; i++) {
+				const k = i * 3;
+				const d = (positions[k] - cx) * fx + (positions[k + 1] - cy) * fy + (positions[k + 2] - cz) * fz;
+				depths[i] = d;
+				if (d < dMin) dMin = d;
+				if (d > dMax) dMax = d;
+			}
+			const span = dMax - dMin;
+			if (!(span > 1e-5)) {
+				for (let i = 0; i < n; i++) sorted[i] = i;
+				return sorted;
+			}
+			const inv = (BUCKETS - 1) / span;
+			counts.fill(0);
+			for (let i = 0; i < n; i++) {
+				// Back-to-front: largest depth goes FIRST (bucket 0)
+				const b = Math.min(BUCKETS - 1, Math.max(0, Math.floor((dMax - depths[i]) * inv)));
+				counts[b]++;
+			}
+			let sum = 0;
+			for (let b = 0; b < BUCKETS; b++) {
+				const c = counts[b];
+				counts[b] = sum;
+				sum += c;
+			}
+			for (let i = 0; i < n; i++) {
+				const b = Math.min(BUCKETS - 1, Math.max(0, Math.floor((dMax - depths[i]) * inv)));
+				sorted[counts[b]++] = i;
+			}
+			return sorted;
+		},
+	};
 }
 
 export class SplatEngine {
@@ -36,7 +121,22 @@ export class SplatEngine {
 		this.elapsed = 0;
 		this.onFrame = null;
 
-		// Live animation state controlled directly by GSAP ScrollTrigger + orbit drag
+		this.semanticItems = SEMANTIC_ITEMS;
+		this.fieldLayer = null;
+		this.roomLayer = null;
+		this.fieldMesh = null;
+		this.fieldUniforms = null;
+		this.roomMesh = null;
+		this.roomUniforms = null;
+		this.activePlaneCount = 10000;
+		this.activeFieldCount = 0;
+		this.activeRoomCount = 0;
+		this.fieldLoadPct = 0;
+		this.roomLoadPct = 0;
+		this.fieldTier = "none"; // "none" | "lod0" | "hd"
+		this.roomTier = "none";  // "none" | "lod0" | "hd"
+		this.lastScrollMs = 0;
+
 		this.state = {
 			// Layer A (Act I + Transition 1)
 			planeOpacity: 1.0,
@@ -45,41 +145,52 @@ export class SplatEngine {
 			planeSphereMode: 0.0,
 			planeDepthSpread: 0.0,
 			planeGapOpen: 0.0,
+			planeGapExtra: 0.0,
 			planeCamZ: 7.4,
 
 			// Layer B (Act II + Transition 2)
-			fieldOpacity: 0.0,
+			fieldFadeIn: 0.0,
+			fieldFadeBoost: 0.0,
+			fieldFadeOut: 1.0,
 			fieldPrecision: 0.0,
 			fieldMorph: 0.0,
 			fieldSphereMix: 1.0,
-			fieldColmap: 0.0,
 			fieldYaw: -0.58,
-			fieldPitch: 0.36,
-			fieldDist: isMobile ? 7.4 : 6.4,
+			fieldPitch: 0.34,
+			fieldDist: isMobile ? 8.8 : 6.15,
 			fieldTx: isMobile ? 0.0 : -0.75,
-			fieldTy: isMobile ? 0.62 : 0.88,
+			fieldTy: isMobile ? 1.15 : 0.88,
 			fieldTz: 0.0,
 
 			// Layer C (Act III + Transition 3)
-			roomOpacity: 0.0,
-			roomConverge: 0.0,
-			roomScanPos: -2.4,
+			roomFadeIn: 0.0,
+			roomEndFade: 1.0,
+			roomConvergeIntro: 0.0,
+			roomConvergeMain: 0.0,
+			roomScanPos: -2.6,
 			roomScanActive: 0.0,
-			roomWireOpacity: 0.0,
 			roomFocusId: 0.0,
-			roomYaw: -0.62,
+			roomYaw: -0.58,
 			roomPitch: 0.35,
-			roomDist: isMobile ? 9.6 : 7.85,
-			roomTx: isMobile ? 0.0 : -1.15,
-			roomTy: isMobile ? 1.15 : 0.92,
+			roomDist: isMobile ? 9.4 : 7.55,
+			roomTx: isMobile ? 0.0 : -1.05,
+			roomTy: isMobile ? 1.05 : 0.90,
 			roomTz: 0.0,
 
-			// Which virtual camera owns the perspective projection
-			camBlendAB: 0.0, // 0 = plane, 1 = field
-			camBlendBC: 0.0, // 0 = A/B, 1 = room
+			// Camera blend across Acts
+			camBlendAB: 0.0,
+			camBlendBC: 0.0,
 		};
 
 		this.pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+		this._tmpFwd = new THREE.Vector3();
+		this._tmpPos = new THREE.Vector3();
+		this._posA = new THREE.Vector3();
+		this._tgtA = new THREE.Vector3();
+		this._posB = new THREE.Vector3();
+		this._tgtB = new THREE.Vector3();
+		this._posC = new THREE.Vector3();
+		this._tgtC = new THREE.Vector3();
 
 		try {
 			this.renderer = new THREE.WebGLRenderer({
@@ -103,8 +214,8 @@ export class SplatEngine {
 		this.camera.position.set(0, 0, 7.4);
 
 		this.initLayerA();
-		this.initLayerB();
-		this.initLayerC();
+		this._initLayerBShell();
+		this._initLayerCShell();
 		this.updatePlaneIconLayout();
 
 		this.boundResize = () => this.resize();
@@ -115,8 +226,135 @@ export class SplatEngine {
 		window.addEventListener("resize", this.boundResize);
 		document.addEventListener("visibilitychange", this.boundVis);
 
+		// Pre-compile all 3 layer shaders ONCE at boot (zero mid-scroll hitch)
+		this.fieldMesh.visible = true;
+		this.roomMesh.visible = true;
 		this.renderer.compile(this.scene, this.camera);
+		this.fieldMesh.visible = false;
+		this.roomMesh.visible = false;
 		this.renderOnce();
+	}
+
+	markScrollActivity() {
+		this.lastScrollMs = performance.now();
+	}
+
+	_disposeLayerData(layer) {
+		if (!layer) return;
+		if (layer.geo) layer.geo.dispose();
+		if (layer.textures) {
+			for (const tex of layer.textures) {
+				if (tex) tex.dispose();
+			}
+		}
+	}
+
+	_warmLayerTextures(mesh, geo) {
+		const prevVis = mesh.visible;
+		const prevCount = geo.instanceCount;
+		const prevAutoClear = this.renderer.autoClear;
+		mesh.visible = true;
+		geo.instanceCount = 1;
+		this.renderer.setScissorTest(true);
+		this.renderer.setScissor(0, 0, 1, 1);
+		this.renderer.autoClear = false;
+		this.renderer.render(this.scene, this.camera);
+		this.renderer.setScissorTest(false);
+		this.renderer.autoClear = prevAutoClear;
+		mesh.visible = prevVis;
+		geo.instanceCount = prevCount;
+	}
+
+	_waitForScrollPause(mesh, maxWaitMs = 650) {
+		if (!mesh || !mesh.visible) return Promise.resolve();
+		if (performance.now() - this.lastScrollMs >= 180) return Promise.resolve();
+		const start = performance.now();
+		return new Promise((resolve) => {
+			const check = () => {
+				const now = performance.now();
+				if (now - this.lastScrollMs >= 160 || now - start >= maxWaitMs) {
+					resolve();
+				} else {
+					requestAnimationFrame(check);
+				}
+			};
+			requestAnimationFrame(check);
+		});
+	}
+
+	async loadAssets({ onMeta = null, onFieldState = null, onRoomState = null } = {}) {
+		if (!this.useWebGL) return;
+
+		// Tiny metadata loads immediately without blocking the queue
+		fetch("./assets/showcase/scenes-meta.json?v=14")
+			.then((r) => (r.ok ? r.json() : null))
+			.then((meta) => {
+				if (meta && Array.isArray(meta.semanticItems)) {
+					this.semanticItems = meta.semanticItems;
+					if (onMeta) onMeta(this.semanticItems);
+				}
+			})
+			.catch((err) => console.error("scenes-meta.json failed:", err));
+
+		// Strictly prioritized sequential background queue (zero bandwidth contention on slow links):
+		//  1) Act II LOD0 (~185 KB) -> instant preview
+		//  2) Act III LOD0 (~195 KB) -> instant preview
+		//  3) Act II HD   (~605 KB) -> seamless hot-swap
+		//  4) Act III HD  (~620 KB) -> seamless hot-swap
+		const fetchMountField = async (url, tier, scaleMul) => {
+			try {
+				const data = await loadSplatBinary(url, {
+					mode: "field",
+					isMobile: this.isMobile,
+					onProgress: (p) => {
+						if (this.fieldTier === "none") {
+							this.fieldLoadPct = p;
+							if (onFieldState) onFieldState();
+						}
+					},
+				});
+				if (tier === "hd") await this._waitForScrollPause(this.fieldMesh, 650);
+				this.initLayerBFromSplat(data, { scaleMul });
+				this.fieldTier = tier;
+				this.fieldLoadPct = 1;
+				this.updateCameraAndUniforms();
+				if (this.fieldLayer) this._maybeSortLayer(this.fieldLayer, this.activeFieldCount, { force: true });
+				this.renderOnce();
+				if (onFieldState) onFieldState();
+			} catch (err) {
+				console.error(`Act II ${tier} failed:`, err);
+			}
+		};
+
+		const fetchMountRoom = async (url, tier, scaleMul) => {
+			try {
+				const data = await loadSplatBinary(url, {
+					mode: "room",
+					isMobile: this.isMobile,
+					onProgress: (p) => {
+						if (this.roomTier === "none") {
+							this.roomLoadPct = p;
+							if (onRoomState) onRoomState();
+						}
+					},
+				});
+				if (tier === "hd") await this._waitForScrollPause(this.roomMesh, 650);
+				this.initLayerCFromSplat(data, { scaleMul });
+				this.roomTier = tier;
+				this.roomLoadPct = 1;
+				this.updateCameraAndUniforms();
+				if (this.roomLayer) this._maybeSortLayer(this.roomLayer, this.activeRoomCount, { force: true });
+				this.renderOnce();
+				if (onRoomState) onRoomState();
+			} catch (err) {
+				console.error(`Act III ${tier} failed:`, err);
+			}
+		};
+
+		await fetchMountField("./assets/showcase/act2-room-lod0.ssplat.gz?v=14", "lod0", 1.74);
+		await fetchMountRoom("./assets/showcase/act3-audit-lod0.ssplat.gz?v=14", "lod0", 1.78);
+		await fetchMountField("./assets/showcase/act2-room.ssplat.gz?v=14", "hd", 1.38);
+		await fetchMountRoom("./assets/showcase/act3-audit.ssplat.gz?v=14", "hd", 1.42);
 	}
 
 	initLayerA() {
@@ -181,15 +419,10 @@ export class SplatEngine {
 
 				void main() {
 					vUv = position.xy;
-
-					// Smooth fade-out per instance as sparsification advances
 					float keepFade = smoothstep(uKeepRatio + 0.032, max(0.0, uKeepRatio - 0.015), aRank);
-
-					// Dynamically position & scale SplatSafe emblem relative to viewport aspect
 					vec2 baseXY = mix(aCenter.xy, aCenter.xy * uIconScale + uIconOffset, aIsIcon);
 					vec2 rDir = length(baseXY) > 0.001 ? normalize(baseXY) : aRadialDir;
 
-					// Gentle drift when lifted into loose 3D spheres
 					vec3 pos = vec3(baseXY, aCenter.z);
 					pos.z += aDepthOffset * uDepthSpread;
 
@@ -197,27 +430,21 @@ export class SplatEngine {
 					pos.x += sin(uTime * 0.55 + aRank * 37.0) * driftAmp + uParallax.x * (0.08 + uDepthSpread * 0.22) * (0.5 + max(0.0, aDepthOffset) * 0.18);
 					pos.y += cos(uTime * 0.48 + aRank * 29.0) * driftAmp + uParallax.y * (0.06 + uDepthSpread * 0.18) * (0.5 + max(0.0, aDepthOffset) * 0.18);
 
-					// Radially part spheres outward so gaps unveil Act II behind them
 					float pushWeight = 2.65 + max(0.0, aDepthOffset) * 1.15;
 					pos.xy += rDir * uGapOpen * pushWeight;
 
 					vec4 mvCenter = modelViewMatrix * vec4(pos, 1.0);
-
-					// Blend from crisp anisotropic flat ellipse -> rounded 3D sphere billboard
 					vec2 baseScale = aScale * mix(1.0, uIconScale, aIsIcon);
 					float iso = max(baseScale.x, baseScale.y);
 					vec2 sc = mix(baseScale, vec2(iso * 1.08), uSphereMode) * uSizeMul;
-					// Slight compensation so enlarged distant spheres remain sculptural, never huge washes
 					sc = min(sc, vec2(1.45));
 
 					float c = cos(aRot * (1.0 - uSphereMode));
 					float s = sin(aRot * (1.0 - uSphereMode));
 					vec2 local = position.xy * sc;
-					vec2 rotPos = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
-					mvCenter.xy += rotPos;
+					mvCenter.xy += vec2(local.x * c - local.y * s, local.x * s + local.y * c);
 
 					gl_Position = projectionMatrix * mvCenter;
-
 					float nearFade = smoothstep(0.18, 1.1, -mvCenter.z);
 					vColor = aColor;
 					vAlpha = aAlpha * keepFade * nearFade;
@@ -226,7 +453,6 @@ export class SplatEngine {
 			`,
 			fragmentShader: /* glsl */ `
 				uniform float uOpacity;
-
 				varying vec2 vUv;
 				varying vec3 vColor;
 				varying float vAlpha;
@@ -235,20 +461,14 @@ export class SplatEngine {
 				void main() {
 					float r2 = dot(vUv, vUv);
 					if (r2 > 1.0) discard;
-
-					// Crisp flat Gaussian kernel
 					float gauss = exp(-r2 * 5.8);
-
-					// Lit translucent 3D sphere with Fresnel rim
 					float nz = sqrt(max(0.0, 1.0 - r2));
 					vec3 n = vec3(vUv.x, vUv.y, nz);
-					vec3 lDir = normalize(vec3(-0.42, 0.55, 0.72));
-					float diff = max(0.0, dot(n, lDir));
+					float diff = max(0.0, dot(n, normalize(vec3(-0.42, 0.55, 0.72))));
 					float rim = pow(1.0 - nz, 2.4);
 					float sphereEdge = smoothstep(1.0, 0.76, sqrt(r2));
 					vec3 sphereCol = vColor * (0.48 + 0.62 * diff) + mix(vColor, vec3(1.0, 0.88, 0.74), 0.35) * rim * 0.52;
 					float sphereAlpha = sphereEdge * (0.42 + 0.44 * nz + 0.25 * rim);
-
 					vec3 finalCol = mix(vColor, sphereCol, vSphere);
 					float finalA = mix(gauss, sphereAlpha, vSphere) * vAlpha * uOpacity;
 					if (finalA < 0.015) discard;
@@ -264,322 +484,557 @@ export class SplatEngine {
 		this.scene.add(this.planeMesh);
 	}
 
-	initLayerB() {
-		const data = buildFieldData(this.isMobile);
-		this.fieldShellTotal = data.shell.count;
-		this.fieldInteriorTotal = data.interior.count;
-		this.fieldTotal = data.totalCount;
+	_ewaProjectionGlsl() {
+		return /* glsl */ `
+			void projectEwaQuad(
+				vec3 worldPos,
+				vec3 covDiag,
+				vec3 covOff,
+				float splatScaleMul,
+				vec2 quadCorner,
+				out vec4 clipPos,
+				out vec4 mvCenter,
+				out vec2 gaussUv
+			) {
+				mvCenter = viewMatrix * vec4(worldPos, 1.0);
+				float vz = max(0.15, -mvCenter.z);
 
-		const makeFieldGeo = (d) => {
-			const g = makeBaseQuadGeo();
-			g.setAttribute("aStartPos", new THREE.InstancedBufferAttribute(d.startPos, 3));
-			g.setAttribute("aTargetPos", new THREE.InstancedBufferAttribute(d.targetPos, 3));
-			g.setAttribute("aAxisU", new THREE.InstancedBufferAttribute(d.axisU, 3));
-			g.setAttribute("aAxisV", new THREE.InstancedBufferAttribute(d.axisV, 3));
-			g.setAttribute("aStartRadius", new THREE.InstancedBufferAttribute(d.startRadius, 1));
-			g.setAttribute("aStartColor", new THREE.InstancedBufferAttribute(d.startColor, 3));
-			g.setAttribute("aTargetColor", new THREE.InstancedBufferAttribute(d.targetColor, 3));
-			g.setAttribute("aAlpha", new THREE.InstancedBufferAttribute(d.alphas, 1));
-			g.setAttribute("aTier", new THREE.InstancedBufferAttribute(d.tiers, 1));
-			g.setAttribute("aPhase", new THREE.InstancedBufferAttribute(d.phases, 1));
-			return g;
-		};
+				// View-space Jacobian J of perspective projection (camera looks down -Z, vz = -mv.z)
+				// Column-major constructor: col0, col1, col2
+				float focalX = projectionMatrix[0][0] * uViewport.x * 0.5;
+				float focalY = projectionMatrix[1][1] * uViewport.y * 0.5;
+				vec2 lim = 1.3 * vec2(uViewport.x / (2.0 * focalX), uViewport.y / (2.0 * focalY));
+				vec2 txy = clamp(mvCenter.xy / vz, -lim, lim);
 
-		this.fieldShellGeo = makeFieldGeo(data.shell);
-		this.fieldShellGeo.instanceCount = Math.min(800, this.fieldShellTotal);
-		this.fieldInteriorGeo = makeFieldGeo(data.interior);
-		this.fieldInteriorGeo.instanceCount = Math.min(600, this.fieldInteriorTotal);
+				mat3 J = mat3(
+					focalX / vz, 0.0, 0.0,
+					0.0, focalY / vz, 0.0,
+					(focalX * txy.x) / vz, (focalY * txy.y) / vz, 0.0
+				);
 
+				mat3 W = mat3(viewMatrix);
+				mat3 Vrk = mat3(
+					covDiag.x, covOff.x, covOff.y,
+					covOff.x, covDiag.y, covOff.z,
+					covOff.y, covOff.z, covDiag.z
+				) * (splatScaleMul * splatScaleMul);
+
+				mat3 T = J * W;
+				mat3 cov2d = T * Vrk * transpose(T);
+
+				// Standard EWA 0.3px^2 anti-aliasing low-pass filter
+				float a = cov2d[0][0] + 0.3;
+				float b = cov2d[0][1];
+				float d = cov2d[1][1] + 0.3;
+
+				float mid = 0.5 * (a + d);
+				float rad = sqrt(max(0.1, (a - d) * (a - d) * 0.25 + b * b));
+				float l1 = max(0.1, mid + rad);
+				float l2 = max(0.1, mid - rad);
+
+				vec2 majDir = abs(b) > 1e-4 ? normalize(vec2(b, l1 - a)) : (a >= d ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+				vec2 minDir = vec2(-majDir.y, majDir.x);
+
+				// 2.83 sigma extent (sqrt(8 * lambda)) capped for crisp detail & GPU fill rate
+				float s1 = min(220.0, sqrt(8.0 * l1));
+				float s2 = min(220.0, sqrt(8.0 * l2));
+
+				vec2 pxOffset = (majDir * (quadCorner.x * s1) + minDir * (quadCorner.y * s2));
+				clipPos = projectionMatrix * mvCenter;
+				clipPos.xy += (pxOffset * 2.0 / uViewport) * clipPos.w;
+				gaussUv = quadCorner * 2.0;
+			}
+		`;
+	}
+
+	_initLayerBShell() {
+		const geo = makeBaseQuadGeo();
+		const indexAttr = new THREE.InstancedBufferAttribute(new Float32Array([0]), 1);
+		indexAttr.setUsage(THREE.DynamicDrawUsage);
+		geo.setAttribute("aSplatIndex", indexAttr);
+		geo.instanceCount = 1;
+
+		const texPosMeta = makeDummyTexFloat();
+		const texCovA = makeDummyTexFloat();
+		const texCovB = makeDummyTexFloat();
+		const texColor = makeDummyTexU8();
+		const texAltPos = makeDummyTexFloat();
+		const texAltCol = makeDummyTexU8();
+
+		const pr = this.renderer.getPixelRatio();
 		this.fieldUniforms = {
-			uTime: { value: 0 },
+			uTexPosMeta: { value: texPosMeta },
+			uTexCovA: { value: texCovA },
+			uTexCovB: { value: texCovB },
+			uTexColor: { value: texColor },
+			uTexAltPos: { value: texAltPos },
+			uTexAltCol: { value: texAltCol },
+			uTexWidth: { value: 1 },
+			uViewport: { value: new THREE.Vector2(window.innerWidth * pr, window.innerHeight * pr) },
+			uTime: { value: this.elapsed },
 			uOpacity: { value: 0 },
-			uPrecision: { value: 0 },
-			uMorph: { value: 0 },
-			uSphereMix: { value: 1 },
+			uPrecision: { value: this.state.fieldPrecision },
+			uMorph: { value: this.state.fieldMorph },
+			uSphereMix: { value: this.state.fieldSphereMix },
+			uScaleMul: { value: 1.38 },
 		};
 
 		const mat = new THREE.ShaderMaterial({
+			glslVersion: THREE.GLSL3,
 			uniforms: this.fieldUniforms,
 			transparent: true,
 			depthWrite: false,
-			side: THREE.DoubleSide,
-			blending: THREE.NormalBlending,
+			depthTest: false,
+			blending: THREE.CustomBlending,
+			blendSrc: THREE.OneFactor,
+			blendDst: THREE.OneMinusSrcAlphaFactor,
+			blendSrcAlpha: THREE.OneFactor,
+			blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
 			vertexShader: /* glsl */ `
-				attribute vec3 aStartPos;
-				attribute vec3 aTargetPos;
-				attribute vec3 aAxisU;
-				attribute vec3 aAxisV;
-				attribute float aStartRadius;
-				attribute vec3 aStartColor;
-				attribute vec3 aTargetColor;
-				attribute float aAlpha;
-				attribute float aTier;
-				attribute float aPhase;
-
+				in float aSplatIndex;
+				uniform sampler2D uTexPosMeta;
+				uniform sampler2D uTexCovA;
+				uniform sampler2D uTexCovB;
+				uniform sampler2D uTexColor;
+				uniform sampler2D uTexAltPos;
+				uniform sampler2D uTexAltCol;
+				uniform float uTexWidth;
+				uniform vec2 uViewport;
 				uniform float uTime;
 				uniform float uPrecision;
 				uniform float uMorph;
 				uniform float uSphereMix;
+				uniform float uScaleMul;
 
-				varying vec2 vUv;
-				varying vec3 vColor;
-				varying float vAlpha;
-				varying float vSphere;
+				out vec2 vUv;
+				out vec3 vColor;
+				out float vAlpha;
+				out float vSphere;
+
+				${this._ewaProjectionGlsl()}
 
 				void main() {
-					vUv = position.xy;
+					int idx = int(aSplatIndex + 0.5);
+					int w = int(uTexWidth + 0.5);
+					ivec2 tc = ivec2(idx % w, idx / w);
 
-					// Progressive tier appearance
-					float tierVis = smoothstep(aTier - 0.04, aTier + 0.03, uPrecision + 0.08);
+					vec4 pm = texelFetch(uTexPosMeta, tc, 0);
+					vec4 ca = texelFetch(uTexCovA, tc, 0);
+					vec4 cb = texelFetch(uTexCovB, tc, 0);
+					vec4 colA = texelFetch(uTexColor, tc, 0);
+					vec4 ap = texelFetch(uTexAltPos, tc, 0);
+					vec4 aCol = texelFetch(uTexAltCol, tc, 0);
 
-					// Staggered curved swirl convergence from sphere background -> 3DGS model
-					float mStart = aTier * 0.28 + sin(aPhase) * 0.03;
+					vec3 targetPos = pm.xyz;
+					float tier = pm.w;
+					vec3 startPos = ap.xyz;
+					float startRad = ap.w;
+					float phase = cb.w;
+
+					float tierVis = smoothstep(tier - 0.04, tier + 0.03, uPrecision + 0.08);
+					float mStart = tier * 0.28 + sin(phase) * 0.03;
 					float localM = smoothstep(mStart, mStart + 0.62, uMorph);
-					float swirl = sin(localM * 3.1415926) * (0.45 + 0.5 * aTier);
+					float swirl = sin(localM * 3.1415926) * (0.45 + 0.5 * tier);
 
-					vec3 pos = mix(aStartPos, aTargetPos, localM);
-					float ca = cos(swirl * 0.65);
-					float sa = sin(swirl * 0.65);
+					vec3 pos = mix(startPos, targetPos, localM);
+					float ang = swirl * 0.62;
+					float cs = cos(ang);
+					float sn = sin(ang);
 					vec2 xz = pos.xz;
-					pos.xz = mix(pos.xz, vec2(xz.x * ca - xz.y * sa, xz.x * sa + xz.y * ca), swirl * 0.42);
-					pos.y += sin(uTime * 0.5 + aPhase) * mix(0.18, 0.002, localM);
-					pos.x += cos(uTime * 0.36 + aPhase * 1.3) * mix(0.12, 0.001, localM);
+					pos.xz = mix(xz, vec2(xz.x * cs - xz.y * sn, xz.x * sn + xz.y * cs), swirl * 0.42);
+					pos.y += sin(uTime * 0.5 + phase) * mix(0.22, 0.002, localM);
+					pos.x += cos(uTime * 0.36 + phase * 1.3) * mix(0.14, 0.001, localM);
 
-					// True 3D world-space surface quad (eliminates oblique wavy screen-snapping ribs)
-					vec4 mvLanded = modelViewMatrix * vec4(pos + position.x * aAxisU + position.y * aAxisV, 1.0);
-					// Billboarded translucent sphere in view space
-					vec4 mvCenter = modelViewMatrix * vec4(pos, 1.0);
-					vec4 mvBill = mvCenter + vec4(position.xy * aStartRadius, 0.0, 0.0);
+					vec4 ewaClip;
+					vec4 mvCenter;
+					vec2 gaussUv;
+					projectEwaQuad(
+						pos,
+						vec3(ca.x, ca.w, cb.y),
+						vec3(ca.y, ca.z, cb.x),
+						uScaleMul,
+						position.xy,
+						ewaClip,
+						mvCenter,
+						gaussUv
+					);
 
-					vec4 mvFinal = mix(mvBill, mvLanded, localM);
-					gl_Position = projectionMatrix * mvFinal;
+					if (mvCenter.z > -0.24 || tierVis < 0.004) {
+						gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+						vUv = vec2(0.0);
+						vColor = vec3(0.0);
+						vAlpha = 0.0;
+						vSphere = 0.0;
+						return;
+					}
 
-					vColor = mix(aStartColor, aTargetColor, smoothstep(0.10, 0.78, localM));
-					vAlpha = aAlpha * tierVis * mix(0.72, 1.0, localM) * smoothstep(0.25, 1.0, -mvCenter.z);
+					// Backlit sphere billboard when in Act II opening field
+					float billRad = min(startRad, max(0.05, (-mvCenter.z) * 0.145));
+					vec4 mvBill = mvCenter + vec4(position.xy * billRad, 0.0, 0.0);
+					vec4 billClip = projectionMatrix * mvBill;
+
+					gl_Position = mix(billClip, ewaClip, localM);
+					vUv = mix(position.xy, gaussUv, localM);
+					vColor = mix(aCol.rgb, colA.rgb, smoothstep(0.10, 0.78, localM));
+					float nearFade = smoothstep(0.25, 0.9, -mvCenter.z);
+					vAlpha = colA.a * tierVis * mix(0.75, 1.0, localM) * nearFade;
 					vSphere = mix(uSphereMix, 0.0, localM * 0.96);
 				}
 			`,
 			fragmentShader: /* glsl */ `
+				precision highp float;
 				uniform float uOpacity;
-
-				varying vec2 vUv;
-				varying vec3 vColor;
-				varying float vAlpha;
-				varying float vSphere;
+				in vec2 vUv;
+				in vec3 vColor;
+				in float vAlpha;
+				in float vSphere;
+				out vec4 fragColor;
 
 				void main() {
 					float r2 = dot(vUv, vUv);
-					if (r2 > 1.0) discard;
+					float maxR = mix(4.0, 1.0, vSphere);
+					if (r2 > maxR) discard;
 
-					// Velvety 3DGS Gaussian kernel blending smoothly across stratified faces
-					float gauss = exp(-r2 * 2.0);
+					float gauss = exp(-r2 * 1.12);
 
-					// Backlit multi-scale translucent sphere
-					float nz = sqrt(max(0.0, 1.0 - r2));
+					float sr2 = min(1.0, r2);
+					float nz = sqrt(max(0.0, 1.0 - sr2));
 					vec3 n = vec3(vUv.x, vUv.y, nz);
-					vec3 lDir = normalize(vec3(-0.35, 0.58, 0.74));
-					float diff = max(0.0, dot(n, lDir));
+					float diff = max(0.0, dot(n, normalize(vec3(-0.35, 0.58, 0.74))));
 					float rim = pow(1.0 - nz, 2.2);
-					float sEdge = smoothstep(1.0, 0.72, sqrt(r2));
-					vec3 sCol = vColor * (0.42 + 0.68 * diff) + mix(vColor, vec3(1.0, 0.9, 0.78), 0.32) * rim * 0.58;
-					float sAlpha = sEdge * (0.36 + 0.42 * nz + 0.28 * rim);
+					float sEdge = smoothstep(1.0, 0.70, sqrt(sr2));
+					vec3 sCol = vColor * (0.44 + 0.66 * diff) + mix(vColor, vec3(1.0, 0.9, 0.78), 0.32) * rim * 0.55;
+					float sAlpha = sEdge * (0.38 + 0.42 * nz + 0.25 * rim);
 
 					vec3 col = mix(vColor, sCol, vSphere);
-					float a = mix(gauss, sAlpha, vSphere) * vAlpha * uOpacity;
-					if (a < 0.015) discard;
-					gl_FragColor = vec4(col, a);
+					float a = clamp(mix(gauss, sAlpha, vSphere) * vAlpha * uOpacity, 0.0, 1.0);
+					if (a < 0.008) discard;
+					fragColor = vec4(col * a, a);
 				}
 			`,
 		});
 
-		this.fieldShellMesh = new THREE.Mesh(this.fieldShellGeo, mat);
-		this.fieldShellMesh.frustumCulled = false;
-		this.fieldShellMesh.renderOrder = 18;
-		this.scene.add(this.fieldShellMesh);
-
-		this.fieldInteriorMesh = new THREE.Mesh(this.fieldInteriorGeo, mat);
-		this.fieldInteriorMesh.frustumCulled = false;
-		this.fieldInteriorMesh.renderOrder = 21;
-		this.scene.add(this.fieldInteriorMesh);
-
-		// Crisp architectural cutaway edge wireframe for Layer B study corner
-		const ox = this.isMobile ? 0.0 : 0.65;
-		const oy = this.isMobile ? -0.15 : 0.0;
-		const bWireGeo = new THREE.BufferGeometry().setFromPoints([
-			new THREE.Vector3(ox - 1.75, oy, -1.55), new THREE.Vector3(ox + 1.75, oy, -1.55),
-			new THREE.Vector3(ox + 1.75, oy, -1.55), new THREE.Vector3(ox + 1.75, oy, 1.65),
-			new THREE.Vector3(ox + 1.75, oy, 1.65),  new THREE.Vector3(ox - 1.75, oy, 1.65),
-			new THREE.Vector3(ox - 1.75, oy, 1.65),  new THREE.Vector3(ox - 1.75, oy, -1.55),
-			new THREE.Vector3(ox + 1.75, oy, -1.55), new THREE.Vector3(ox + 1.75, oy + 2.38, -1.55),
-			new THREE.Vector3(ox - 1.75, oy, -1.55), new THREE.Vector3(ox - 1.75, oy + 2.38, -1.55),
-			new THREE.Vector3(ox + 1.75, oy, 1.65),  new THREE.Vector3(ox + 1.75, oy + 2.38, 1.65),
-			new THREE.Vector3(ox - 1.75, oy + 2.38, -1.55), new THREE.Vector3(ox + 1.75, oy + 2.38, -1.55),
-			new THREE.Vector3(ox + 1.75, oy + 2.38, -1.55), new THREE.Vector3(ox + 1.75, oy + 2.38, 1.65),
-		]);
-		this.fieldWireMat = new THREE.LineBasicMaterial({ color: 0xcbd0d8, transparent: true, opacity: 0 });
-		this.fieldWire = new THREE.LineSegments(bWireGeo, this.fieldWireMat);
-		this.scene.add(this.fieldWire);
+		this.fieldMesh = new THREE.Mesh(geo, mat);
+		this.fieldMesh.frustumCulled = false;
+		this.fieldMesh.renderOrder = 18;
+		this.fieldMesh.visible = false;
+		this.scene.add(this.fieldMesh);
+		this._fieldDummy = { geo, textures: [texPosMeta, texCovA, texCovB, texColor, texAltPos, texAltCol] };
 	}
 
-	initLayerC() {
-		const data = buildRoomData();
-		this.roomTotal = data.count;
-		const geo = makeBaseQuadGeo();
-		geo.setAttribute("aFarPos", new THREE.InstancedBufferAttribute(data.farPos, 3));
-		geo.setAttribute("aTargetPos", new THREE.InstancedBufferAttribute(data.targetPos, 3));
-		geo.setAttribute("aAxisU", new THREE.InstancedBufferAttribute(data.axisU, 3));
-		geo.setAttribute("aAxisV", new THREE.InstancedBufferAttribute(data.axisV, 3));
-		geo.setAttribute("aFarColor", new THREE.InstancedBufferAttribute(data.farColor, 3));
-		geo.setAttribute("aOptColor", new THREE.InstancedBufferAttribute(data.optColor, 3));
-		geo.setAttribute("aSemColor", new THREE.InstancedBufferAttribute(data.semColor, 3));
-		geo.setAttribute("aAlpha", new THREE.InstancedBufferAttribute(data.alphas, 1));
-		geo.setAttribute("aSemId", new THREE.InstancedBufferAttribute(data.semId, 1));
-		geo.setAttribute("aDelay", new THREE.InstancedBufferAttribute(data.delays, 1));
-		geo.setAttribute("aPhase", new THREE.InstancedBufferAttribute(data.phases, 1));
-		geo.instanceCount = data.count;
+	initLayerBFromSplat(data, { scaleMul = 1.38 } = {}) {
+		if (this.fieldLayer) {
+			this._disposeLayerData(this.fieldLayer);
+			this.fieldLayer = null;
+		} else if (this._fieldDummy) {
+			this._disposeLayerData(this._fieldDummy);
+			this._fieldDummy = null;
+		}
 
+		const geo = makeBaseQuadGeo();
+		const indexArr = new Float32Array(data.count);
+		for (let i = 0; i < data.count; i++) indexArr[i] = i;
+		const indexAttr = new THREE.InstancedBufferAttribute(indexArr, 1);
+		indexAttr.setUsage(THREE.DynamicDrawUsage);
+		geo.setAttribute("aSplatIndex", indexAttr);
+		geo.instanceCount = Math.min(2000, data.count);
+
+		const texPosMeta = makeDataTexFloat(data.posMeta, data.texWidth, data.texHeight);
+		const texCovA = makeDataTexFloat(data.covA, data.texWidth, data.texHeight);
+		const texCovB = makeDataTexFloat(data.covB, data.texWidth, data.texHeight);
+		const texColor = makeDataTexU8(data.colorAlpha, data.texWidth, data.texHeight);
+		const texAltPos = makeDataTexFloat(data.altPos, data.texWidth, data.texHeight);
+		const texAltCol = makeDataTexU8(data.altColor, data.texWidth, data.texHeight);
+
+		this.fieldUniforms.uTexPosMeta.value = texPosMeta;
+		this.fieldUniforms.uTexCovA.value = texCovA;
+		this.fieldUniforms.uTexCovB.value = texCovB;
+		this.fieldUniforms.uTexColor.value = texColor;
+		this.fieldUniforms.uTexAltPos.value = texAltPos;
+		this.fieldUniforms.uTexAltCol.value = texAltCol;
+		this.fieldUniforms.uTexWidth.value = data.texWidth;
+		this.fieldUniforms.uScaleMul.value = scaleMul;
+		this.fieldMesh.geometry = geo;
+
+		this._warmLayerTextures(this.fieldMesh, geo);
+
+		this.fieldLayer = {
+			data,
+			geo,
+			mesh: this.fieldMesh,
+			uniforms: this.fieldUniforms,
+			indexAttr,
+			textures: [texPosMeta, texCovA, texCovB, texColor, texAltPos, texAltCol],
+			sorter: createSorter(data.count),
+			lastSortDir: new THREE.Vector3(0, 0, -1),
+			lastSortCount: -1,
+			lastSortMs: 0,
+		};
+	}
+
+	_initLayerCShell() {
+		const geo = makeBaseQuadGeo();
+		const indexAttr = new THREE.InstancedBufferAttribute(new Float32Array([0]), 1);
+		indexAttr.setUsage(THREE.DynamicDrawUsage);
+		geo.setAttribute("aSplatIndex", indexAttr);
+		geo.instanceCount = 1;
+
+		const texPosMeta = makeDummyTexFloat();
+		const texCovA = makeDummyTexFloat();
+		const texCovB = makeDummyTexFloat();
+		const texColor = makeDummyTexU8();
+		const texAltPos = makeDummyTexFloat();
+		const texAltCol = makeDummyTexU8();
+
+		const pr = this.renderer.getPixelRatio();
 		this.roomUniforms = {
-			uTime: { value: 0 },
+			uTexPosMeta: { value: texPosMeta },
+			uTexCovA: { value: texCovA },
+			uTexCovB: { value: texCovB },
+			uTexColor: { value: texColor },
+			uTexAltPos: { value: texAltPos },
+			uTexAltCol: { value: texAltCol },
+			uTexWidth: { value: 1 },
+			uViewport: { value: new THREE.Vector2(window.innerWidth * pr, window.innerHeight * pr) },
+			uTime: { value: this.elapsed },
 			uOpacity: { value: 0 },
 			uConverge: { value: 0 },
-			uScanPos: { value: -2.4 },
-			uScanActive: { value: 0 },
-			uFocusId: { value: 0 },
+			uScanPos: { value: this.state.roomScanPos },
+			uScanActive: { value: this.state.roomScanActive },
+			uFocusId: { value: this.state.roomFocusId },
+			uScaleMul: { value: 1.42 },
 		};
 
 		const mat = new THREE.ShaderMaterial({
+			glslVersion: THREE.GLSL3,
 			uniforms: this.roomUniforms,
 			transparent: true,
 			depthWrite: false,
-			side: THREE.DoubleSide,
-			blending: THREE.NormalBlending,
+			depthTest: false,
+			blending: THREE.CustomBlending,
+			blendSrc: THREE.OneFactor,
+			blendDst: THREE.OneMinusSrcAlphaFactor,
+			blendSrcAlpha: THREE.OneFactor,
+			blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
 			vertexShader: /* glsl */ `
-				attribute vec3 aFarPos;
-				attribute vec3 aTargetPos;
-				attribute vec3 aAxisU;
-				attribute vec3 aAxisV;
-				attribute vec3 aFarColor;
-				attribute vec3 aOptColor;
-				attribute vec3 aSemColor;
-				attribute float aAlpha;
-				attribute float aSemId;
-				attribute float aDelay;
-				attribute float aPhase;
-
+				in float aSplatIndex;
+				uniform sampler2D uTexPosMeta;
+				uniform sampler2D uTexCovA;
+				uniform sampler2D uTexCovB;
+				uniform sampler2D uTexColor;
+				uniform sampler2D uTexAltPos;
+				uniform sampler2D uTexAltCol;
+				uniform float uTexWidth;
+				uniform vec2 uViewport;
 				uniform float uTime;
 				uniform float uConverge;
 				uniform float uScanPos;
 				uniform float uScanActive;
 				uniform float uFocusId;
+				uniform float uScaleMul;
 
-				varying vec2 vUv;
-				varying vec3 vColor;
-				varying float vAlpha;
+				out vec2 vUv;
+				out vec3 vColor;
+				out float vAlpha;
+
+				${this._ewaProjectionGlsl()}
 
 				void main() {
-					vUv = position.xy;
+					int idx = int(aSplatIndex + 0.5);
+					int w = int(uTexWidth + 0.5);
+					ivec2 tc = ivec2(idx % w, idx / w);
 
-					// Staggered arrival from afar: walls first -> furniture -> semantic items
-					float localC = smoothstep(aDelay, aDelay + 0.48, uConverge);
+					vec4 pm = texelFetch(uTexPosMeta, tc, 0);
+					vec4 ca = texelFetch(uTexCovA, tc, 0);
+					vec4 cb = texelFetch(uTexCovB, tc, 0);
+					vec4 colA = texelFetch(uTexColor, tc, 0);
+					vec4 ap = texelFetch(uTexAltPos, tc, 0);
+					vec4 sCol = texelFetch(uTexAltCol, tc, 0);
+
+					vec3 targetPos = pm.xyz;
+					float semId = pm.w;
+					vec3 farPos = ap.xyz;
+					float mag = ap.w;
+					float delay = cb.z;
+					float phase = cb.w;
+
+					float localC = smoothstep(delay, delay + 0.50, uConverge);
 					float easeC = 1.0 - pow(1.0 - localC, 3.0);
 
-					vec3 pos = mix(aFarPos, aTargetPos, easeC);
-					float flightArc = sin(easeC * 3.1415926);
-					pos.y += flightArc * (1.2 + sin(aPhase) * 0.6);
+					vec3 pos = mix(farPos, targetPos, easeC);
+					pos.y += sin(easeC * 3.1415926) * (1.15 + sin(phase) * 0.55);
 
-					// True 3D world-space surface quad (eliminates oblique wavy ribs)
-					vec4 mvLanded = modelViewMatrix * vec4(pos + position.x * aAxisU + position.y * aAxisV, 1.0);
-					// Elongated 3:1 billboarded ellipsoid while in flight
-					vec4 mvCenter = modelViewMatrix * vec4(pos, 1.0);
-					float mag = max(length(aAxisU), length(aAxisV));
-					vec2 flightDir = normalize(aTargetPos.xy - aFarPos.xy + vec2(0.001));
+					vec4 ewaClip;
+					vec4 mvCenter;
+					vec2 gaussUv;
+					projectEwaQuad(
+						pos,
+						vec3(ca.x, ca.w, cb.y),
+						vec3(ca.y, ca.z, cb.x),
+						uScaleMul,
+						position.xy,
+						ewaClip,
+						mvCenter,
+						gaussUv
+					);
+
+					if (mvCenter.z > -0.24 || localC < 0.01) {
+						gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+						vUv = vec2(0.0);
+						vColor = vec3(0.0);
+						vAlpha = 0.0;
+						return;
+					}
+
+					// 3:1 streaking ellipsoid while flying inward from afar
+					vec2 flightDir = normalize(targetPos.xy - farPos.xy + vec2(0.001));
 					vec2 flightPerp = vec2(-flightDir.y, flightDir.x);
-					vec2 inFlight = flightDir * (position.x * mag * 3.1) + flightPerp * (position.y * mag * 0.95);
-					vec4 mvBill = mvCenter + vec4(inFlight, 0.0, 0.0);
+					vec2 streak = flightDir * (position.x * max(0.05, mag * 4.5)) + flightPerp * (position.y * max(0.018, mag * 1.4));
+					vec4 billClip = projectionMatrix * (mvCenter + vec4(streak, 0.0, 0.0));
 
-					vec4 mvFinal = mix(mvBill, mvLanded, easeC);
-					gl_Position = projectionMatrix * mvFinal;
+					gl_Position = mix(billClip, ewaClip, easeC);
+					vUv = mix(position.xy * 1.75, gaussUv, easeC);
 
-					// Color transitions: flight tint -> optical room -> volumetric scan -> semantic class
-					vec3 col = mix(aFarColor, aOptColor, smoothstep(0.28, 0.92, easeC));
-					float alpha = aAlpha * smoothstep(0.02, 0.35, localC);
+					vec3 farTint = mix(vec3(0.95, 0.42, 0.16), vec3(0.75, 0.80, 0.88), fract(phase * 0.37));
+					vec3 col = mix(farTint, colA.rgb, smoothstep(0.28, 0.90, easeC));
+					float alpha = colA.a * smoothstep(0.02, 0.32, localC);
 
-					float diag = dot(aTargetPos.xz, vec2(0.68, -0.72)) + 1.65;
+					float diag = dot(targetPos.xz, vec2(0.68, -0.72)) + 1.4;
 					float waveDist = abs(diag - uScanPos);
-					float ribbon = smoothstep(0.36, 0.0, waveDist) * uScanActive;
-					float scanned = smoothstep(uScanPos + 0.12, uScanPos - 0.34, diag) * uScanActive;
+					float ribbon = smoothstep(0.42, 0.0, waveDist) * uScanActive;
+					float scanned = smoothstep(uScanPos + 0.12, uScanPos - 0.36, diag) * uScanActive;
 
-					bool isSem = aSemId > 0.5;
+					bool isSem = semId > 0.5;
 					if (isSem) {
-						col = mix(col, aSemColor, scanned);
-						if (aSemId < 2.5) {
-							// Gentle 0.45Hz breathing pulse on HAZARD items (strictly safe, no flashing)
-							float pulse = 0.92 + 0.14 * sin(uTime * 2.8 + aSemId);
-							alpha = mix(alpha, min(1.0, alpha * 1.24 * pulse), scanned);
+						col = mix(col, sCol.rgb, scanned);
+						if (semId < 2.5) {
+							float pulse = 0.94 + 0.16 * sin(uTime * 2.8 + semId);
+							alpha = mix(alpha, min(1.0, alpha * 1.25 * pulse), scanned);
+							col = mix(col, col * (1.05 + 0.14 * sin(uTime * 2.8 + semId)), scanned);
 						} else {
-							alpha = mix(alpha, min(1.0, alpha * 1.15), scanned);
+							alpha = mix(alpha, min(1.0, alpha * 1.12), scanned);
 						}
 					} else {
-						// Neutral architecture calmly recedes behind scan plane so semantics pop cleanly
-						col = mix(col, aSemColor, scanned * 0.85);
-						alpha *= mix(1.0, 0.52, scanned);
+						col = mix(col, sCol.rgb, scanned * 0.88);
+						alpha *= mix(1.0, 0.56, scanned);
 					}
 
-					// Hover highlight from compact semantic legend
 					if (uFocusId > 0.5) {
-						float match = step(abs(aSemId - uFocusId), 0.25);
-						alpha *= mix(0.32, 1.32, match);
-						col = mix(col, col * 1.2, match * 0.4);
+						float match = step(abs(semId - uFocusId), 0.25);
+						alpha *= mix(0.26, 1.32, match);
+						col = mix(col, col * 1.22, match * 0.45);
 					}
 
-					// Leading optical scan ribbon in luminous vermilion-amber
-					vec3 scanCol = mix(vec3(1.0, 0.34, 0.12), vec3(1.0, 0.82, 0.48), smoothstep(0.36, 0.0, waveDist));
+					vec3 scanCol = mix(vec3(1.0, 0.34, 0.12), vec3(1.0, 0.82, 0.48), smoothstep(0.42, 0.0, waveDist));
 					col = mix(col, scanCol, ribbon * 0.88);
 					alpha = min(1.0, alpha + ribbon * 0.38);
 
 					vColor = col;
-					vAlpha = alpha * smoothstep(0.2, 1.0, -mvCenter.z);
+					vAlpha = alpha * smoothstep(0.2, 0.9, -mvCenter.z);
 				}
 			`,
 			fragmentShader: /* glsl */ `
+				precision highp float;
 				uniform float uOpacity;
-
-				varying vec2 vUv;
-				varying vec3 vColor;
-				varying float vAlpha;
+				in vec2 vUv;
+				in vec3 vColor;
+				in float vAlpha;
+				out vec4 fragColor;
 
 				void main() {
 					float r2 = dot(vUv, vUv);
-					if (r2 > 1.0) discard;
-					float g = exp(-r2 * 2.0);
-					float a = g * vAlpha * uOpacity;
-					if (a < 0.015) discard;
-					gl_FragColor = vec4(vColor, a);
+					if (r2 > 4.0) discard;
+					float g = exp(-r2 * 1.12);
+					float a = clamp(g * vAlpha * uOpacity, 0.0, 1.0);
+					if (a < 0.008) discard;
+					fragColor = vec4(vColor * a, a);
 				}
 			`,
 		});
 
-		this.roomGeo = geo;
 		this.roomMesh = new THREE.Mesh(geo, mat);
 		this.roomMesh.frustumCulled = false;
 		this.roomMesh.renderOrder = 10;
+		this.roomMesh.visible = false;
 		this.scene.add(this.roomMesh);
+		this._roomDummy = { geo, textures: [texPosMeta, texCovA, texCovB, texColor, texAltPos, texAltCol] };
+	}
 
-		// Subtle architectural wireframe (floor perimeter + doorway + corner edges)
-		const wireGeo = new THREE.BufferGeometry().setFromPoints([
-			new THREE.Vector3(-2.22, 0, -1.68), new THREE.Vector3(2.22, 0, -1.68),
-			new THREE.Vector3(2.22, 0, -1.68), new THREE.Vector3(2.22, 0, 1.60),
-			new THREE.Vector3(2.22, 0, 1.60), new THREE.Vector3(-2.22, 0, 1.60),
-			new THREE.Vector3(-2.22, 0, 1.60), new THREE.Vector3(-2.22, 0, -1.68),
-			new THREE.Vector3(-0.46, 0, 1.60), new THREE.Vector3(-0.46, 1.88, 1.60),
-			new THREE.Vector3(0.60, 0, 1.60), new THREE.Vector3(0.60, 1.88, 1.60),
-			new THREE.Vector3(-0.46, 1.88, 1.60), new THREE.Vector3(0.60, 1.88, 1.60),
-			new THREE.Vector3(2.22, 0, -1.68), new THREE.Vector3(2.22, 2.32, -1.68),
-			new THREE.Vector3(-2.22, 0, -1.68), new THREE.Vector3(-2.22, 2.32, -1.68),
-		]);
-		this.roomWireMat = new THREE.LineBasicMaterial({ color: 0xcbd0d8, transparent: true, opacity: 0 });
-		this.roomWire = new THREE.LineSegments(wireGeo, this.roomWireMat);
-		this.scene.add(this.roomWire);
+	initLayerCFromSplat(data, { scaleMul = 1.42 } = {}) {
+		if (this.roomLayer) {
+			this._disposeLayerData(this.roomLayer);
+			this.roomLayer = null;
+		} else if (this._roomDummy) {
+			this._disposeLayerData(this._roomDummy);
+			this._roomDummy = null;
+		}
+
+		const geo = makeBaseQuadGeo();
+		const indexArr = new Float32Array(data.count);
+		for (let i = 0; i < data.count; i++) indexArr[i] = i;
+		const indexAttr = new THREE.InstancedBufferAttribute(indexArr, 1);
+		indexAttr.setUsage(THREE.DynamicDrawUsage);
+		geo.setAttribute("aSplatIndex", indexAttr);
+		geo.instanceCount = data.count;
+
+		const texPosMeta = makeDataTexFloat(data.posMeta, data.texWidth, data.texHeight);
+		const texCovA = makeDataTexFloat(data.covA, data.texWidth, data.texHeight);
+		const texCovB = makeDataTexFloat(data.covB, data.texWidth, data.texHeight);
+		const texColor = makeDataTexU8(data.colorAlpha, data.texWidth, data.texHeight);
+		const texAltPos = makeDataTexFloat(data.altPos, data.texWidth, data.texHeight);
+		const texAltCol = makeDataTexU8(data.altColor, data.texWidth, data.texHeight);
+
+		this.roomUniforms.uTexPosMeta.value = texPosMeta;
+		this.roomUniforms.uTexCovA.value = texCovA;
+		this.roomUniforms.uTexCovB.value = texCovB;
+		this.roomUniforms.uTexColor.value = texColor;
+		this.roomUniforms.uTexAltPos.value = texAltPos;
+		this.roomUniforms.uTexAltCol.value = texAltCol;
+		this.roomUniforms.uTexWidth.value = data.texWidth;
+		this.roomUniforms.uScaleMul.value = scaleMul;
+		this.roomMesh.geometry = geo;
+
+		this._warmLayerTextures(this.roomMesh, geo);
+
+		this.roomLayer = {
+			data,
+			geo,
+			mesh: this.roomMesh,
+			uniforms: this.roomUniforms,
+			indexAttr,
+			textures: [texPosMeta, texCovA, texCovB, texColor, texAltPos, texAltCol],
+			sorter: createSorter(data.count),
+			lastSortDir: new THREE.Vector3(0, 0, -1),
+			lastSortCount: -1,
+			lastSortMs: 0,
+		};
+		this.activeRoomCount = data.count;
+	}
+
+	_maybeSortLayer(layer, activeCount, { force = false, skipDirectionSort = false } = {}) {
+		if (!layer || activeCount <= 0) return;
+		const countChanged = Math.abs(activeCount - layer.lastSortCount) > Math.max(400, activeCount * 0.04);
+		if (skipDirectionSort && !force && layer.lastSortCount >= 0 && !countChanged) return;
+
+		this.camera.getWorldDirection(this._tmpFwd);
+		const dot = this._tmpFwd.dot(layer.lastSortDir);
+		const now = performance.now();
+		if (!force && !countChanged && (dot > 0.9985 || (now - layer.lastSortMs < 48 && dot > 0.985))) return;
+
+		this._tmpPos.copy(this.camera.position);
+		const sorted = layer.sorter.sort(layer.data.positions, activeCount, this._tmpPos, this._tmpFwd);
+		layer.indexAttr.array.set(sorted.subarray(0, activeCount), 0);
+		if (typeof layer.indexAttr.clearUpdateRanges === "function") {
+			layer.indexAttr.clearUpdateRanges();
+			layer.indexAttr.addUpdateRange(0, activeCount);
+		} else if (layer.indexAttr.updateRange) {
+			layer.indexAttr.updateRange.offset = 0;
+			layer.indexAttr.updateRange.count = activeCount;
+		}
+		layer.indexAttr.needsUpdate = true;
+		layer.lastSortDir.copy(this._tmpFwd);
+		layer.lastSortCount = activeCount;
+		layer.lastSortMs = now;
 	}
 
 	initFallback2D() {
@@ -636,13 +1091,17 @@ export class SplatEngine {
 		this.updatePlaneIconLayout();
 		if (crossedMobile) {
 			this.state.fieldTx = narrow ? 0.0 : -0.75;
-			this.state.fieldTy = narrow ? 0.62 : 0.88;
-			this.state.roomTx = narrow ? 0.0 : -1.15;
-			this.state.roomTy = narrow ? 1.15 : 0.92;
-			this.state.roomDist = narrow ? 9.6 : 7.85;
+			this.state.fieldTy = narrow ? 1.15 : 0.88;
+			this.state.fieldDist = narrow ? 8.8 : 6.15;
+			this.state.roomTx = narrow ? 0.0 : -1.05;
+			this.state.roomTy = narrow ? 1.05 : 0.90;
+			this.state.roomDist = narrow ? 9.4 : 7.55;
 		}
 		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.setSize(w, h, false);
+		const pr = this.renderer.getPixelRatio();
+		if (this.fieldUniforms) this.fieldUniforms.uViewport.value.set(w * pr, h * pr);
+		if (this.roomUniforms) this.roomUniforms.uViewport.value.set(w * pr, h * pr);
 		if (!this.paused) this.renderOnce();
 	}
 
@@ -663,7 +1122,40 @@ export class SplatEngine {
 		this.pointer.sx += (this.pointer.x - this.pointer.sx) * 0.06;
 		this.pointer.sy += (this.pointer.y - this.pointer.sy) * 0.06;
 
-		// Layer A dynamic GPU sparsification: 10,000 -> ~550 live instances
+		// Update virtual camera first so depth sort uses exact latest view direction (zero allocations)
+		const ax = this.pointer.sx * 0.14 * idleAmp;
+		const ay = this.pointer.sy * 0.08 * idleAmp;
+		const posA = this._posA.set(ax, ay, st.planeCamZ);
+		const tgtA = this._tgtA.set(0, 0, 0);
+
+		const idleB = Math.sin(this.elapsed * 0.34) * 0.045 * idleAmp;
+		const yawB = st.fieldYaw + idleB + this.pointer.sx * 0.09 * idleAmp;
+		const pitB = clamp(st.fieldPitch + this.pointer.sy * 0.05 * idleAmp, 0.08, 1.05);
+		const cosB = Math.cos(pitB);
+		const posB = this._posB.set(
+			st.fieldTx + st.fieldDist * cosB * Math.sin(yawB),
+			st.fieldTy + st.fieldDist * Math.sin(pitB),
+			st.fieldTz + st.fieldDist * cosB * Math.cos(yawB),
+		);
+		const tgtB = this._tgtB.set(st.fieldTx, st.fieldTy, st.fieldTz);
+
+		const yawC = st.roomYaw;
+		const pitC = clamp(st.roomPitch, 0.08, 1.12);
+		const cosC = Math.cos(pitC);
+		const posC = this._posC.set(
+			st.roomTx + st.roomDist * cosC * Math.sin(yawC),
+			st.roomTy + st.roomDist * Math.sin(pitC),
+			st.roomTz + st.roomDist * cosC * Math.cos(yawC),
+		);
+		const tgtC = this._tgtC.set(st.roomTx, st.roomTy, st.roomTz);
+
+		const ab = clamp(st.camBlendAB, 0, 1);
+		const bc = clamp(st.camBlendBC, 0, 1);
+		this.camera.position.copy(posA.lerp(posB, ab).lerp(posC, bc));
+		this.camera.lookAt(tgtA.lerp(tgtB, ab).lerp(tgtC, bc));
+		this.camera.updateMatrixWorld();
+
+		// Layer A dynamic GPU sparsification
 		const planeInstances = clamp(
 			Math.floor(this.planeTotal * Math.min(1.0, st.planeKeepRatio + 0.035)),
 			240,
@@ -677,82 +1169,49 @@ export class SplatEngine {
 		this.planeUniforms.uSizeMul.value = st.planeSizeMul;
 		this.planeUniforms.uSphereMode.value = st.planeSphereMode;
 		this.planeUniforms.uDepthSpread.value = st.planeDepthSpread;
-		this.planeUniforms.uGapOpen.value = st.planeGapOpen;
+		this.planeUniforms.uGapOpen.value = st.planeGapOpen + st.planeGapExtra * 0.85;
 		this.planeUniforms.uParallax.value.set(this.pointer.sx * idleAmp, this.pointer.sy * idleAmp);
-
-		// Layer B dynamic GPU precision ramp across shell (800->count) + interior (600->count)
-		const prec = clamp(st.fieldPrecision, 0, 1);
-		const shellInstances = clamp(
-			Math.floor(800 + (this.fieldShellTotal - 800) * prec),
-			Math.min(800, this.fieldShellTotal),
-			this.fieldShellTotal,
-		);
-		const interiorInstances = clamp(
-			Math.floor(600 + (this.fieldInteriorTotal - 600) * prec),
-			Math.min(600, this.fieldInteriorTotal),
-			this.fieldInteriorTotal,
-		);
-		const fieldInstances = shellInstances + interiorInstances;
-		this.fieldShellGeo.instanceCount = shellInstances;
-		this.fieldInteriorGeo.instanceCount = interiorInstances;
-		const showField = st.fieldOpacity > 0.008;
-		this.fieldShellMesh.visible = showField;
-		this.fieldInteriorMesh.visible = showField;
-		this.fieldWire.visible = st.fieldMorph > 0.55 && st.fieldOpacity > 0.02;
-		this.fieldWireMat.opacity = clamp((st.fieldMorph - 0.55) / 0.45, 0, 1) * 0.28 * st.fieldOpacity;
-		this.fieldUniforms.uTime.value = this.elapsed;
-		this.fieldUniforms.uOpacity.value = st.fieldOpacity;
-		this.fieldUniforms.uPrecision.value = st.fieldPrecision;
-		this.fieldUniforms.uMorph.value = st.fieldMorph;
-		this.fieldUniforms.uSphereMix.value = st.fieldSphereMix;
-
-		// Layer C room assembly + volumetric scan + semantic classification
-		this.roomMesh.visible = st.roomOpacity > 0.008;
-		this.roomWire.visible = st.roomWireOpacity > 0.008 && st.roomOpacity > 0.02;
-		this.roomUniforms.uTime.value = this.elapsed;
-		this.roomUniforms.uOpacity.value = st.roomOpacity;
-		this.roomUniforms.uConverge.value = st.roomConverge;
-		this.roomUniforms.uScanPos.value = st.roomScanPos;
-		this.roomUniforms.uScanActive.value = st.roomScanActive;
-		this.roomUniforms.uFocusId.value = st.roomFocusId;
-		this.roomWireMat.opacity = st.roomWireOpacity * st.roomOpacity;
-
-		// Smooth camera blend across Act I (plane) -> Act II (field) -> Act III (room)
-		const ax = this.pointer.sx * 0.14 * idleAmp;
-		const ay = this.pointer.sy * 0.08 * idleAmp;
-		const posA = new THREE.Vector3(ax, ay, st.planeCamZ);
-		const tgtA = new THREE.Vector3(0, 0, 0);
-
-		const idleB = Math.sin(this.elapsed * 0.34) * 0.045 * idleAmp;
-		const yawB = st.fieldYaw + idleB + this.pointer.sx * 0.09 * idleAmp;
-		const pitB = clamp(st.fieldPitch + this.pointer.sy * 0.05 * idleAmp, 0.08, 1.05);
-		const cosB = Math.cos(pitB);
-		const posB = new THREE.Vector3(
-			st.fieldTx + st.fieldDist * cosB * Math.sin(yawB),
-			st.fieldTy + st.fieldDist * Math.sin(pitB),
-			st.fieldTz + st.fieldDist * cosB * Math.cos(yawB),
-		);
-		const tgtB = new THREE.Vector3(st.fieldTx, st.fieldTy, st.fieldTz);
-
-		const yawC = st.roomYaw;
-		const pitC = clamp(st.roomPitch, 0.08, 1.12);
-		const cosC = Math.cos(pitC);
-		const posC = new THREE.Vector3(
-			st.roomTx + st.roomDist * cosC * Math.sin(yawC),
-			st.roomTy + st.roomDist * Math.sin(pitC),
-			st.roomTz + st.roomDist * cosC * Math.cos(yawC),
-		);
-		const tgtC = new THREE.Vector3(st.roomTx, st.roomTy, st.roomTz);
-
-		const ab = clamp(st.camBlendAB, 0, 1);
-		const bc = clamp(st.camBlendBC, 0, 1);
-		const posAB = posA.lerp(posB, ab);
-		const tgtAB = tgtA.lerp(tgtB, ab);
-		this.camera.position.copy(posAB.lerp(posC, bc));
-		this.camera.lookAt(tgtAB.lerp(tgtC, bc));
-
 		this.activePlaneCount = planeInstances;
-		this.activeFieldCount = fieldInstances;
+
+		// Layer B: True EWA 3DGS room ramping from 1,800 -> full count
+		const fieldOpacity = clamp((st.fieldFadeIn + st.fieldFadeBoost) * st.fieldFadeOut, 0, 1);
+		if (this.fieldLayer) {
+			const fl = this.fieldLayer;
+			const prec = clamp(st.fieldPrecision, 0, 1);
+			const fieldInstances = clamp(
+				Math.floor(1800 + (fl.data.count - 1800) * prec),
+				Math.min(1800, fl.data.count),
+				fl.data.count,
+			);
+			const showField = fieldOpacity > 0.008;
+			fl.mesh.visible = showField;
+			fl.geo.instanceCount = fieldInstances;
+			fl.uniforms.uTime.value = this.elapsed;
+			fl.uniforms.uOpacity.value = fieldOpacity;
+			fl.uniforms.uPrecision.value = st.fieldPrecision;
+			fl.uniforms.uMorph.value = st.fieldMorph;
+			fl.uniforms.uSphereMix.value = st.fieldSphereMix;
+			if (showField) {
+				this._maybeSortLayer(fl, fieldInstances, { skipDirectionSort: st.fieldMorph < 0.12 });
+			}
+			this.activeFieldCount = fieldInstances;
+		}
+
+		// Layer C: True EWA 3DGS semantic audit room
+		const roomOpacity = clamp(st.roomFadeIn * st.roomEndFade, 0, 1);
+		if (this.roomLayer) {
+			const rl = this.roomLayer;
+			const showRoom = roomOpacity > 0.008;
+			rl.mesh.visible = showRoom;
+			rl.uniforms.uTime.value = this.elapsed;
+			rl.uniforms.uOpacity.value = roomOpacity;
+			rl.uniforms.uConverge.value = clamp(st.roomConvergeIntro + st.roomConvergeMain, 0, 1);
+			rl.uniforms.uScanPos.value = st.roomScanPos;
+			rl.uniforms.uScanActive.value = st.roomScanActive;
+			rl.uniforms.uFocusId.value = st.roomFocusId;
+			if (showRoom) this._maybeSortLayer(rl, rl.data.count);
+			this.activeRoomCount = rl.data.count;
+		}
 	}
 
 	renderOnce() {
@@ -785,6 +1244,12 @@ export class SplatEngine {
 		if (this.rafId) cancelAnimationFrame(this.rafId);
 		window.removeEventListener("resize", this.boundResize);
 		document.removeEventListener("visibilitychange", this.boundVis);
+		this._disposeLayerData(this.fieldLayer || this._fieldDummy);
+		this._disposeLayerData(this.roomLayer || this._roomDummy);
+		if (this.planeGeo) this.planeGeo.dispose();
+		if (this.planeMesh) this.planeMesh.material.dispose();
+		if (this.fieldMesh) this.fieldMesh.material.dispose();
+		if (this.roomMesh) this.roomMesh.material.dispose();
 		if (this.renderer) this.renderer.dispose();
 	}
 }

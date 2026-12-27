@@ -208,6 +208,37 @@ a {
 	background: rgba(255, 86, 31, 0.14);
 }
 
+.hdr-btn.is-cta {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.3rem;
+	padding: 0.44rem 0.82rem 0.44rem 0.92rem;
+	border: 1px solid rgba(255, 135, 55, 0.72);
+	background: linear-gradient(135deg, var(--fire), var(--tangerine));
+	color: #0b0c11;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	box-shadow: 0 0 16px rgba(255, 86, 31, 0.34);
+}
+
+.hdr-btn.is-cta .cta-arrow {
+	flex-shrink: 0;
+	display: block;
+	transition: transform 160ms ease;
+}
+
+.hdr-btn.is-cta:hover {
+	color: #0b0c11;
+	border-color: var(--amber);
+	background: linear-gradient(135deg, var(--fire-hi), var(--amber));
+	box-shadow: 0 0 22px rgba(255, 110, 59, 0.5);
+}
+
+.hdr-btn.is-cta:hover .cta-arrow {
+	transform: translate(1px, -1px);
+}
+
 .hdr-sep {
 	inline-size: 1px;
 	block-size: 0.9rem;
@@ -290,7 +321,7 @@ main {
 .act {
 	position: relative;
 	min-block-size: 100svh;
-	padding: 5.5rem var(--pad-x) 3.25rem;
+	padding: 5.5rem var(--pad-x) 3.75rem;
 	display: flex;
 	flex-direction: column;
 	justify-content: space-between;
@@ -534,9 +565,7 @@ html[lang^="zh"] .beat-title em {
 	padding: 0.42rem 0.78rem;
 	border-radius: 999px;
 	border: 1px solid rgba(255, 255, 255, 0.12);
-	background: rgba(11, 12, 17, 0.62);
-	backdrop-filter: blur(10px);
-	-webkit-backdrop-filter: blur(10px);
+	background: rgba(11, 12, 17, 0.80);
 	color: var(--ink-2);
 }
 
@@ -569,8 +598,8 @@ html[lang^="zh"] #act-room .beat-layer {
 /* Optional drag overlay strictly active when Act III room settles */
 .room-drag-surface {
 	position: fixed;
-	inset: 5rem 0 6.5rem 0;
-	z-index: 8;
+	inset: 5rem 4.2rem 6.5rem 0;
+	z-index: 14;
 	pointer-events: none;
 	cursor: grab;
 	touch-action: pan-y;
@@ -756,7 +785,7 @@ html[lang^="zh"] #act-room .beat-layer {
 	position: relative;
 	z-index: 20;
 	min-block-size: 100svh;
-	padding: 7rem var(--pad-x) 2.5rem;
+	padding: 7rem var(--pad-x) 3.5rem;
 	display: flex;
 	flex-direction: column;
 	justify-content: space-between;
@@ -927,6 +956,37 @@ html[lang^="zh"] .endplate-title {
 }
 
 /* ----------------------------------------------------------
+ * Corner Simulation Notice
+ * ---------------------------------------------------------- */
+.sim-notice {
+	position: fixed;
+	right: var(--pad-x);
+	bottom: 0.78rem;
+	z-index: 45;
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: 0.65rem;
+	line-height: 1.4;
+	letter-spacing: 0.05em;
+	color: rgba(184, 190, 204, 0.62);
+	text-align: right;
+	pointer-events: auto;
+	text-shadow: 0 2px 10px rgba(7, 8, 12, 0.92);
+}
+
+.sim-notice a {
+	color: rgba(244, 245, 248, 0.86);
+	border-bottom: 1px solid rgba(254, 171, 62, 0.45);
+	padding-bottom: 1px;
+	transition: color 160ms ease, border-color 160ms ease;
+}
+
+.sim-notice a:hover {
+	color: var(--amber);
+	border-bottom-color: var(--amber);
+}
+
+/* ----------------------------------------------------------
  * Desktop Optical Viewfinder Cursor
  * ---------------------------------------------------------- */
 .cursor-dot,
@@ -988,13 +1048,6 @@ html[lang^="zh"] .endplate-title {
 .cursor-frame span:nth-child(4) { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
 
 /* ----------------------------------------------------------
- * Motion-Paused Visual Hint
- * ---------------------------------------------------------- */
-body.is-paused .scroll-track i {
-	animation-play-state: paused;
-}
-
-/* ----------------------------------------------------------
  * Responsive Layout
  * ---------------------------------------------------------- */
 @media (max-width: 759px) {
@@ -1011,7 +1064,19 @@ body.is-paused .scroll-track i {
 
 	.act {
 		padding-top: 5rem;
-		padding-bottom: 2.25rem;
+		padding-bottom: 3.4rem;
+	}
+
+	.endplate {
+		padding-bottom: 3.5rem;
+	}
+
+	.sim-notice {
+		left: var(--pad-x);
+		right: var(--pad-x);
+		bottom: 0.62rem;
+		text-align: center;
+		font-size: 0.6rem;
 	}
 
 	.beat-layer {

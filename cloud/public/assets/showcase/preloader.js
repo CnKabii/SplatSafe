@@ -20,7 +20,7 @@ const CFG = {
 	initSpread: 72,
 	contractDepth: 28,
 	bounce: 0.62,
-	safetyTimeoutMs: 4500,
+	safetyTimeoutMs: 5000,
 };
 
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
@@ -161,9 +161,8 @@ export function createPreloader({ isZh = false, prefersReduced = false } = {}) {
 		setProgress(100);
 	}
 
-	function initiateComplete() {
+	function initiateComplete(now = performance.now()) {
 		if (mode !== "loading") return;
-		const now = performance.now();
 		const period = CFG.huntPeriodMs;
 		const elapsed = Math.max(0, now - loadStart);
 		const curCycle = Math.floor(elapsed / period);
@@ -172,7 +171,10 @@ export function createPreloader({ isZh = false, prefersReduced = false } = {}) {
 		statusEl.textContent = LABELS.returning;
 		meta.className = "pre-meta is-settling";
 
-		if (f < 0.08 && curCycle >= CFG.minCycles) {
+		if ((f < 0.14 || f > 0.88) && curCycle >= CFG.minCycles) {
+			mode = "locking";
+			lockStart = now;
+		} else if (isAlreadyReady && elapsed >= currentMinHoldMs) {
 			mode = "locking";
 			lockStart = now;
 		} else {
@@ -181,6 +183,9 @@ export function createPreloader({ isZh = false, prefersReduced = false } = {}) {
 			mode = "settling";
 		}
 	}
+
+	let isAlreadyReady = false;
+	let currentMinHoldMs = 2000;
 
 	function stop() {
 		if (rafId) {
@@ -193,8 +198,11 @@ export function createPreloader({ isZh = false, prefersReduced = false } = {}) {
 		}
 	}
 
-	function run({ minHoldMs = 2000, onReveal } = {}) {
+	function run({ minHoldMs = 2000, alreadyReady = false, onReveal } = {}) {
 		stop();
+		isAlreadyReady = Boolean(alreadyReady);
+		currentMinHoldMs = minHoldMs;
+		readyFlag = isAlreadyReady;
 		document.documentElement.classList.add("is-loading");
 		root.style.display = "grid";
 		root.style.opacity = "1";
@@ -205,8 +213,12 @@ export function createPreloader({ isZh = false, prefersReduced = false } = {}) {
 		meta.style.opacity = "1";
 		meta.className = "pre-meta";
 		statusEl.textContent = LABELS.hunting;
-		displayPct = 6;
-		targetPct = Math.max(targetPct, 18);
+		displayPct = 4;
+		targetPct = isAlreadyReady ? 18 : Math.max(targetPct, 18);
+		pctEl.textContent = "04%";
+		barFill.style.inlineSize = "4%";
+		applySplatsPose(evalHuntPose(0));
+		applyBrackets(0, CFG.initSpread, "#cbcfd6");
 
 		if (prefersReduced) {
 			applySplatsPose({
@@ -234,7 +246,6 @@ export function createPreloader({ isZh = false, prefersReduced = false } = {}) {
 		mode = "loading";
 		loadStart = performance.now();
 		const holdUntil = loadStart + minHoldMs;
-		applyBrackets(0, CFG.initSpread, "#cbcfd6");
 
 		return new Promise((resolve) => {
 			activeResolve = resolve;
@@ -243,24 +254,27 @@ export function createPreloader({ isZh = false, prefersReduced = false } = {}) {
 			safetyTimer = setTimeout(() => {
 				readyFlag = true;
 				setProgress(100);
-				if (mode === "loading") initiateComplete();
+				if (mode === "loading") initiateComplete(performance.now());
 			}, CFG.safetyTimeoutMs);
 
-			const tick = (now) => {
+			const tick = () => {
+				const now = performance.now();
 				const elapsed = Math.max(0, now - loadStart);
 				// Smooth progress tied both to elapsed minHoldMs and real asset readiness
 				const timeRatio = clamp(elapsed / minHoldMs, 0, 1);
 				const effectiveGoal =
 					mode === "locked"
 						? 100
-						: Math.min(mode === "loading" ? 94 : 99, Math.max(timeRatio * 88, targetPct * 0.96));
-				displayPct += (effectiveGoal - displayPct) * 0.095;
+						: isAlreadyReady
+							? Math.min(mode === "loading" ? 94 : 99, 4 + timeRatio * 90)
+							: Math.min(mode === "loading" ? 94 : 99, Math.max(timeRatio * 88, targetPct * 0.96));
+				displayPct += (effectiveGoal - displayPct) * (isAlreadyReady ? 0.14 : 0.095);
 				const pInt = Math.round(clamp(displayPct, 0, 100));
 				pctEl.textContent = `${String(pInt).padStart(2, "0")}%`;
 				barFill.style.inlineSize = `${displayPct.toFixed(1)}%`;
 
 				if (mode === "loading" && readyFlag && now >= holdUntil) {
-					initiateComplete();
+					initiateComplete(now);
 				}
 
 				if (mode === "loading" || mode === "settling") {

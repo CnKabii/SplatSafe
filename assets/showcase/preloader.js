@@ -20,7 +20,7 @@ const CFG = {
 	initSpread: 72,
 	contractDepth: 28,
 	bounce: 0.62,
-	safetyTimeoutMs: 4500,
+	safetyTimeoutMs: 5000,
 };
 
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);

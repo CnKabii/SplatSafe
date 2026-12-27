@@ -1,0 +1,154 @@
+{
+	"version": 2,
+	"defaultSceneId": "audit-room",
+	"scenes": [
+		{
+			"id": "audit-room",
+			"loaderMode": "room",
+			"lodUrl": "./assets/showcase/act3-audit-lod0.ssplat.gz?v=14",
+			"hdUrl": "./assets/showcase/act3-audit.ssplat.gz?v=14",
+			"lodScaleMul": 1.78,
+			"hdScaleMul": 1.42,
+			"splatCount": 96960,
+			"calibrated": true,
+			"semanticSupported": true,
+			"previewTheme": "audit",
+			"thumbnail": "./assets/workbench/images/space_dorm_402.jpg",
+			"title": {
+				"zh": "室内消防检视演示空间",
+				"en": "Campus Fire Audit Room"
+			},
+			"subtitle": {
+				"zh": "公开演示场景 · 3DGS 语义标注",
+				"en": "Public Demo · Semantic 3DGS"
+			},
+			"presets": [
+				{
+					"id": "overview",
+					"label": { "zh": "全局", "en": "Overview" },
+					"yaw": -0.64,
+					"pitch": 0.36,
+					"dist": 7.45,
+					"target": [0.75, 0.72, 0.15]
+				}
+			],
+			"items": [
+				{
+					"id": 1,
+					"key": "power-strip",
+					"tone": "hazard",
+					"notable": true,
+					"icon": "bolt",
+					"pos": [1.197, 0.668, -0.975],
+					"refDistMeters": 0.87,
+					"name": { "zh": "排插与线束", "en": "Power Strip" },
+					"status": { "zh": "关注物品", "en": "Notable" },
+					"location": { "zh": "书桌下方右侧", "en": "Under desk (right)" }
+				},
+				{
+					"id": 2,
+					"key": "kettle-boxes",
+					"tone": "heat",
+					"notable": true,
+					"icon": "flame",
+					"pos": [-1.42, 0.445, 0.818],
+					"name": { "zh": "电水壶与纸箱", "en": "Kettle & Boxes" },
+					"status": { "zh": "邻近关系", "en": "Proximity" },
+					"location": { "zh": "室内西南角", "en": "Southwest corner" }
+				},
+				{
+					"id": 3,
+					"key": "extinguisher",
+					"tone": "safe",
+					"notable": false,
+					"icon": "shield",
+					"pos": [1.843, 0.378, -0.025],
+					"name": { "zh": "灭火器", "en": "Extinguisher" },
+					"status": { "zh": "位置清晰", "en": "Visible" },
+					"location": { "zh": "门侧墙边", "en": "Beside door wall" }
+				},
+				{
+					"id": 4,
+					"key": "egress-door",
+					"tone": "safe",
+					"notable": false,
+					"icon": "door",
+					"pos": [2.008, 1.18, 0.712],
+					"name": { "zh": "疏散门通道", "en": "Egress Door" },
+					"status": { "zh": "通道畅通", "en": "Clear path" },
+					"location": { "zh": "东侧主出口", "en": "East main exit" }
+				}
+			],
+			"relations": [
+				{
+					"from": 2,
+					"to": 4,
+					"tone": "heat",
+					"label": { "zh": "水壶纸箱 ↔ 疏散门", "en": "Kettle/Boxes ↔ Egress" }
+				},
+				{
+					"from": 3,
+					"to": 4,
+					"tone": "safe",
+					"label": { "zh": "灭火器 ↔ 疏散门", "en": "Extinguisher ↔ Egress" }
+				}
+			]
+		},
+		{
+			"id": "m1-room",
+			"loaderMode": "field",
+			"lodUrl": "./assets/showcase/act2-room-lod0.ssplat.gz?v=14",
+			"hdUrl": "./assets/showcase/act2-room.ssplat.gz?v=14",
+			"lodScaleMul": 1.74,
+			"hdScaleMul": 1.38,
+			"splatCount": 467902,
+			"calibrated": false,
+			"semanticSupported": false,
+			"previewTheme": "room",
+			"thumbnail": "./assets/workbench/images/space_studio_m1.jpg",
+			"title": {
+				"zh": "M1 实拍房间 · 留出视角",
+				"en": "M1 Captured Room · Holdout"
+			},
+			"subtitle": {
+				"zh": "Mip-NeRF 360 实测 · PSNR 30.74 dB",
+				"en": "Mip-NeRF 360 · PSNR 30.74 dB"
+			},
+			"presets": [
+				{
+					"id": "overview",
+					"label": { "zh": "全局", "en": "Overview" },
+					"yaw": -0.58,
+					"pitch": 0.34,
+					"dist": 6.4,
+					"target": [0.45, 0.52, 0.0]
+				}
+			],
+			"items": [
+				{
+					"id": 101,
+					"key": "room-center",
+					"tone": "nominal",
+					"notable": false,
+					"icon": "layers",
+					"pos": [0.0, 0.45, 0.0],
+					"name": { "zh": "场景重建中心", "en": "Reconstruction Center" },
+					"status": { "zh": "结构参考", "en": "Reference" },
+					"location": { "zh": "房间几何中心", "en": "Room geometric center" }
+				},
+				{
+					"id": 102,
+					"key": "window-side",
+					"tone": "nominal",
+					"notable": false,
+					"icon": "camera",
+					"pos": [0.85, 0.85, -0.75],
+					"name": { "zh": "高光照窗侧区域", "en": "Window-Side Zone" },
+					"status": { "zh": "相对位置", "en": "Relative" },
+					"location": { "zh": "室内偏后侧", "en": "Rear window side" }
+				}
+			],
+			"relations": []
+		}
+	]
+}

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+	<meta name="theme-color" content="#07080c" />
+	<title>SplatSafe（燧境）— 3D 空间工作区</title>
+	<meta name="description" content="交互式 WebGL 2 3D 高斯泼溅空间检视工作区。" />
+	<link rel="icon" type="image/svg+xml" href="./assets/splatsafe-logo.svg" />
+	<link rel="preload" href="./assets/fonts/space-grotesk-normal-700.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="preload" href="./assets/fonts/ibm-plex-mono-normal-400.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="stylesheet" href="./assets/fonts/fonts.css" />
+	<link rel="stylesheet" href="./assets/fonts/fonts-zh.css" />
+	<link rel="stylesheet" href="./assets/workbench/stitch.css?v=7" />
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+	<div id="wsRoot" class="relative h-[100dvh] w-full overflow-hidden flex flex-col justify-between bg-surface select-none">
+
+		<!-- Full-Screen Live WebGL2 3DGS Stage -->
+		<div class="absolute inset-0 z-0">
+			<canvas id="wsCanvas" aria-label="3D Gaussian Splatting viewport" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+			<div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface/70 via-transparent to-surface/80"></div>
+			<div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-surface/35 via-transparent to-surface/65"></div>
+		</div>
+
+		<!-- WebGL Fallback -->
+		<div id="webglFallback" hidden class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-gutter-md p-page-margin text-center text-on-surface-variant">
+			<p id="webglFallbackText" class="font-body text-body-md"></p>
+			<a id="webglBackLink" href="./workbench.html" class="inline-flex items-center min-h-[44px] px-gutter-lg rounded-full bg-surface-container-high border border-outline text-on-surface"></a>
+		</div>
+
+		<!-- Live 3D -> 2D Projected Optical Viewfinder Reticles & Dashed Proximity Lines -->
+		<div id="wsOverlay" class="absolute inset-0 z-10 pointer-events-none overflow-hidden">
+			<svg id="wsLinksSvg" class="absolute inset-0 w-full h-full opacity-90 transition-opacity duration-state-change pointer-events-none" aria-hidden="true"></svg>
+			<div id="wsReticles"></div>
+		</div>
+
+		<!-- Subtle Loading Progress Pill -->
+		<div id="wsLoader" hidden role="status" aria-live="polite" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-xs rounded-full bg-surface-container/90 backdrop-blur-md border border-outline font-label text-[11px] text-on-surface tabular-nums pointer-events-none">
+			<span class="w-2 h-2 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
+			<span id="wsLoaderText"></span>
+			<span class="w-16 h-1 rounded-full bg-outline-variant overflow-hidden" aria-hidden="true"><i id="wsLoaderBar" class="block h-full bg-gradient-to-r from-primary to-secondary" style="width:0%"></i></span>
+		</div>
+
+		<!-- Minimal Floating Top Bar -->
+		<header class="order-1 relative z-20 w-full px-gutter-lg md:px-page-margin py-gutter-md md:py-gutter-lg flex items-center justify-between gap-gutter-sm md:gap-gutter-lg pointer-events-none">
+			<div class="pointer-events-auto flex items-center gap-gutter-sm md:gap-gutter-md min-w-0">
+				<a id="btnBack" href="./workbench.html" aria-label="Back to workbench" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full bg-surface-container/85 backdrop-blur-md border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors duration-state-change shrink-0"></a>
+
+				<div class="inline-flex items-center gap-gutter-sm md:gap-gutter-md px-gutter-md md:px-gutter-lg py-gutter-xs min-h-[44px] rounded-full bg-surface-container/85 backdrop-blur-md border border-outline-variant min-w-0">
+					<img src="./assets/splatsafe-logo.svg" alt="SplatSafe" width="20" height="20" class="w-5 h-5 rounded-sm shrink-0" />
+					<span id="wsSceneName" class="font-title text-body-md md:text-title-md text-on-surface truncate">SplatSafe</span>
+					<span class="hidden md:block w-px h-4 bg-outline-variant shrink-0" aria-hidden="true"></span>
+					<span id="wsSplatCount" class="hidden md:inline font-label text-label-sm text-on-surface-variant tabular-nums whitespace-nowrap"></span>
+				</div>
+			</div>
+
+			<div class="pointer-events-auto flex items-center gap-gutter-xs md:gap-gutter-sm shrink-0">
+				<button id="btnWsInspector" type="button" aria-label="Toggle items panel" aria-expanded="true" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full bg-surface-container/85 backdrop-blur-md border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors duration-state-change shrink-0"></button>
+
+				<button id="btnWsSettings" type="button" popovertarget="settingsPopover" aria-expanded="false" aria-controls="settingsPopover" aria-label="Settings" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded-full bg-surface-container/85 backdrop-blur-md border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors duration-state-change shrink-0"></button>
+			</div>
+		</header>
+
+		<!-- Pure Stitch 3-Part Right Floating Inspector (Desktop) / Bottom Sheet (Mobile) -->
+		<div class="order-3 md:order-2 relative z-20 flex-1 w-full px-0 md:px-page-margin flex items-end md:items-start justify-end pointer-events-none md:pt-gutter-sm overflow-hidden">
+			<aside id="wsInspector" aria-label="Spatial items" class="pointer-events-auto w-full md:w-80 max-h-[40dvh] md:max-h-[calc(100dvh-180px)] overflow-y-auto no-scrollbar rounded-t-xl md:rounded-xl bg-surface-container/90 md:bg-surface-container/85 backdrop-blur-md border-t md:border border-outline md:border-outline-variant p-gutter-lg pb-[max(16px,env(safe-area-inset-bottom))] md:pb-gutter-lg flex flex-col gap-gutter-md md:gap-gutter-lg select-text">
+				<div class="w-10 h-1 rounded-full bg-outline mx-auto md:hidden shrink-0" aria-hidden="true"></div>
+
+				<div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm md:pb-gutter-md border-b border-outline-variant">
+					<div class="flex items-center gap-gutter-sm">
+						<span id="wsInsIcon" class="text-primary inline-flex"></span>
+						<h2 id="wsInsTitle" class="font-title text-title-md text-on-surface"></h2>
+					</div>
+					<span id="wsInsCount" class="font-body text-label-sm text-ink-muted tabular-nums"></span>
+				</div>
+
+				<div id="wsItems" class="flex md:flex-col overflow-x-auto md:overflow-visible no-scrollbar snap-x snap-mandatory gap-gutter-sm pb-gutter-xs md:pb-0"></div>
+
+				<div id="wsRelSection" hidden class="pt-gutter-sm md:pt-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm"></div>
+			</aside>
+		</div>
+
+		<!-- Cohesive 5-Icon Circular Capsule Toolbar (Top under header on mobile, bottom-center on desktop) -->
+		<footer class="order-2 md:order-3 relative z-20 w-full px-gutter-md md:px-page-margin pt-0 pb-gutter-sm md:py-gutter-xl flex items-center justify-center pointer-events-none">
+			<div
+				id="wsToolbar"
+				role="toolbar"
+				focusgroup="toolbar wrap"
+				aria-label="3D controls"
+				aria-controls="wsCanvas"
+				class="pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full bg-surface-container/90 backdrop-blur-md border border-outline"
+			>
+				<div class="ws-tool-wrap relative group">
+					<span id="tipSemantic" role="tooltip" class="ws-tool-tip hidden md:block pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline text-on-surface font-body text-label-sm whitespace-nowrap opacity-0 transition-opacity duration-state-change"></span>
+					<button id="toolSemantic" type="button" aria-pressed="false" class="inline-flex items-center justify-center w-[44px] h-[44px] shrink-0 rounded-full border border-transparent text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:border-primary/65 aria-pressed:text-primary aria-disabled:opacity-40 aria-disabled:cursor-not-allowed hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change"></button>
+				</div>
+
+				<div class="ws-tool-wrap relative group">
+					<span id="tipWireframe" role="tooltip" class="ws-tool-tip hidden md:block pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline text-on-surface font-body text-label-sm whitespace-nowrap opacity-0 transition-opacity duration-state-change"></span>
+					<button id="toolWireframe" type="button" aria-pressed="false" class="inline-flex items-center justify-center w-[44px] h-[44px] shrink-0 rounded-full border border-transparent text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:border-outline aria-pressed:text-on-surface hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change"></button>
+				</div>
+
+				<div class="ws-tool-wrap relative group">
+					<span id="tipLinks" role="tooltip" class="ws-tool-tip hidden md:block pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline text-on-surface font-body text-label-sm whitespace-nowrap opacity-0 transition-opacity duration-state-change"></span>
+					<button id="toolLinks" type="button" aria-pressed="true" class="inline-flex items-center justify-center w-[44px] h-[44px] shrink-0 rounded-full border border-transparent text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:border-outline aria-pressed:text-on-surface hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change"></button>
+				</div>
+
+				<div class="ws-tool-wrap relative group">
+					<span id="tipReset" role="tooltip" class="ws-tool-tip hidden md:block pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline text-on-surface font-body text-label-sm whitespace-nowrap opacity-0 transition-opacity duration-state-change"></span>
+					<button id="toolReset" type="button" class="inline-flex items-center justify-center w-[44px] h-[44px] shrink-0 rounded-full border border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change"></button>
+				</div>
+
+				<div class="ws-tool-wrap relative group">
+					<span id="tipShare" role="tooltip" class="ws-tool-tip hidden md:block pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline text-on-surface font-body text-label-sm whitespace-nowrap opacity-0 transition-opacity duration-state-change"></span>
+					<button id="toolShare" type="button" class="inline-flex items-center justify-center w-[44px] h-[44px] shrink-0 rounded-full border border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change"></button>
+				</div>
+			</div>
+		</footer>
+
+		<!-- Share Toast -->
+		<p id="wsToast" role="status" aria-live="polite" hidden class="fixed top-32 md:top-auto md:bottom-24 left-1/2 -translate-x-1/2 z-50 m-0 inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-full bg-surface-container-high/95 backdrop-blur-md border border-outline text-on-surface font-body text-body-md whitespace-nowrap shadow-2xl"></p>
+	</div>
+
+	<!-- Stitch v2 Compact Settings Popover (Desktop top-right) / Bottom Sheet Drawer (Mobile) -->
+	<div id="settingsPopover" popover="auto" data-anchor="edge" role="dialog" aria-labelledby="settingsTitle" class="ss-settings-popover">
+		<div class="relative w-full rounded-t-xl md:rounded-xl bg-surface-container/95 backdrop-blur-md border-t md:border border-outline p-gutter-xl pb-8 md:pb-gutter-xl flex flex-col gap-gutter-lg shadow-2xl">
+			<div class="w-10 h-1 rounded-full bg-outline mx-auto md:hidden shrink-0" aria-hidden="true"></div>
+			<span class="hidden md:block pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-silver opacity-80" aria-hidden="true"></span>
+			<span class="hidden md:block pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-silver opacity-80" aria-hidden="true"></span>
+			<span class="hidden md:block pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-silver opacity-80" aria-hidden="true"></span>
+			<span class="hidden md:block pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r border-silver opacity-80" aria-hidden="true"></span>
+
+			<div class="flex items-center justify-between gap-gutter-sm pb-gutter-md border-b border-outline-variant">
+				<div class="flex items-center gap-gutter-sm min-w-0">
+					<h2 id="settingsTitle" class="font-title text-title-md text-on-surface"></h2>
+					<span id="settingsGuestBadge" class="px-gutter-sm py-0.5 rounded-full bg-surface border border-outline-variant font-label text-label-sm font-medium text-ink-muted tracking-wider whitespace-nowrap"></span>
+				</div>
+				<button id="btnCloseSettings" type="button" aria-label="Close" class="inline-flex items-center justify-center w-[44px] h-[44px] -mr-2 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-state-change"></button>
+			</div>
+
+			<div class="flex flex-col gap-gutter-sm">
+				<div class="flex items-center justify-between gap-gutter-sm min-h-[48px] px-gutter-xs">
+					<span id="prefLangLabel" class="inline-flex items-center gap-gutter-sm text-on-surface-variant font-body text-body-md"></span>
+					<div class="inline-flex items-center rounded-full bg-surface border border-outline-variant p-0.5" role="group" aria-label="Language">
+						<button id="prefLangZh" type="button" aria-pressed="true" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change">中文</button>
+						<button id="prefLangEn" type="button" aria-pressed="false" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-label text-label-sm transition-colors duration-state-change">EN</button>
+					</div>
+				</div>
+
+				<div class="flex items-center justify-between gap-gutter-sm min-h-[48px] px-gutter-xs">
+					<span id="prefQualityLabel" class="inline-flex items-center gap-gutter-sm text-on-surface-variant font-body text-body-md"></span>
+					<div class="inline-flex items-center rounded-full bg-surface border border-outline-variant p-0.5" role="group" aria-label="Splat render">
+						<button id="prefQualityEco" type="button" aria-pressed="false" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+						<button id="prefQualityHd" type="button" aria-pressed="true" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+					</div>
+				</div>
+
+				<div class="flex items-center justify-between gap-gutter-sm min-h-[48px] px-gutter-xs">
+					<span id="prefUnitLabel" class="inline-flex items-center gap-gutter-sm text-on-surface-variant font-body text-body-md"></span>
+					<div class="inline-flex items-center rounded-full bg-surface border border-outline-variant p-0.5" role="group" aria-label="Units">
+						<button id="prefUnitM" type="button" aria-pressed="true" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+						<button id="prefUnitCm" type="button" aria-pressed="false" class="min-h-[36px] px-gutter-md rounded-full text-on-surface-variant aria-pressed:bg-surface-container-high aria-pressed:text-on-surface hover:text-on-surface font-body text-label-sm transition-colors duration-state-change"></button>
+					</div>
+				</div>
+			</div>
+
+			<div class="pt-gutter-md border-t border-outline-variant">
+				<div id="settingsCloudCard" class="w-full rounded-lg bg-surface/65 border border-outline-variant px-gutter-lg py-gutter-md"></div>
+			</div>
+		</div>
+	</div>
+
+	<script type="module" src="./assets/workbench/workspace-app.js?v=7"></script>
+</body>
+</html>

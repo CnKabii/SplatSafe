@@ -1,14 +1,12 @@
 /**
- * Seeded procedural 3D Gaussian Splatting datasets for all 3 exhibition acts:
- *  - Layer A (planeData): 10,000 splats forming a flat 3DGS exhibition plane
- *    with exact SplatSafe dual-ellipse + viewfinder bracket geometry, pre-sorted
- *    so instanceCount dynamically sparsifies down to ~550 balanced 3D spheres.
- *  - Layer B (fieldData): 18,000 splats pre-sorted by precision tier (0..1),
- *    morphing from a multi-scale sphere background into a crisp Architectural
- *    Corner Study 3DGS diorama with true 3D tangent-plane axes (aAxisU/aAxisV).
- *  - Layer C (roomData): 22,000 fresh anisotropic Gaussian ellipsoids flying
- *    in from afar to form a detailed dormitory cutaway room with 5 distinct
- *    semantic objects (HAZARD vs SAFE vs NOMINAL) revealed by a volumetric scan.
+ * SplatSafe Exhibition Scene Data:
+ *  - Layer A (buildPlaneData): 10,000 flat 3DGS exhibition splats forming the
+ *    exact SplatSafe dual-ellipse + viewfinder bracket mark, pre-sorted for
+ *    smooth GPU instanceCount sparsification down to ~550 balanced 3D spheres.
+ *  - Layer B & C (loadSplatBinary): Parses `.ssplat` v1 binaries (64-byte header
+ *    + 24 bytes/splat), decodes world-space Gaussians, precomputes the 6 unique
+ *    entries of Σ = R S S^T R^T for exact WebGL2 EWA covariance projection, and
+ *    packs RGBA32F/RGBA8 DataTextures ready for fast 16-bit counting depth sort.
  */
 
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
@@ -40,43 +38,6 @@ function mixRgb(a, b, t) {
 	];
 }
 
-function normalize3(x, y, z) {
-	const len = Math.hypot(x, y, z) || 1;
-	return [x / len, y / len, z / len];
-}
-
-/** Build orthonormal tangent basis (u, v) on a surface with given normal and half-axes */
-function makeTangentAxes(nx, ny, nz, su, sv, angle) {
-	const n = normalize3(nx, ny, nz);
-	const ref = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-	// u0 = normalize(cross(ref, n))
-	let ux = ref[1] * n[2] - ref[2] * n[1];
-	let uy = ref[2] * n[0] - ref[0] * n[2];
-	let uz = ref[0] * n[1] - ref[1] * n[0];
-	const u0 = normalize3(ux, uy, uz);
-	// v0 = cross(n, u0)
-	const v0 = [
-		n[1] * u0[2] - n[2] * u0[1],
-		n[2] * u0[0] - n[0] * u0[2],
-		n[0] * u0[1] - n[1] * u0[0],
-	];
-	const c = Math.cos(angle);
-	const s = Math.sin(angle);
-	return {
-		u: [
-			(u0[0] * c + v0[0] * s) * su,
-			(u0[1] * c + v0[1] * s) * su,
-			(u0[2] * c + v0[2] * s) * su,
-		],
-		v: [
-			(-u0[0] * s + v0[0] * c) * sv,
-			(-u0[1] * s + v0[1] * c) * sv,
-			(-u0[2] * s + v0[2] * c) * sv,
-		],
-	};
-}
-
-/** Point-in-rotated-ellipse test */
 function inRotEllipse(px, py, cx, cy, rx, ry, angleRad) {
 	const dx = px - cx;
 	const dy = py - cy;
@@ -87,30 +48,46 @@ function inRotEllipse(px, py, cx, cy, rx, ry, angleRad) {
 	return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1.0;
 }
 
-/**
- * Even jittered grid over [minA, maxA] x [minB, maxB] that supplies each cell's
- * distance to the nearest rectangle boundary so splat radii taper cleanly at
- * edges — eliminating scalloped/lacy borders ("花边").
- */
-function stratifiedRect(nx, ny, minA, maxA, minB, maxB, jitterFrac, rand, cb) {
-	const spanA = maxA - minA;
-	const spanB = maxB - minB;
-	const stepA = spanA / nx;
-	const stepB = spanB / ny;
-	const padA = stepA * 0.5;
-	const padB = stepB * 0.5;
-	for (let iy = 0; iy < ny; iy++) {
-		for (let ix = 0; ix < nx; ix++) {
-			const ja = (rand() - 0.5) * jitterFrac * stepA;
-			const jb = (rand() - 0.5) * jitterFrac * stepB;
-			const a = clamp(minA + (ix + 0.5) * stepA + ja, minA + padA * 0.55, maxA - padA * 0.55);
-			const b = clamp(minB + (iy + 0.5) * stepB + jb, minB + padB * 0.55, maxB - padB * 0.55);
-			const edgeA = Math.min(a - minA, maxA - a);
-			const edgeB = Math.min(b - minB, maxB - b);
-			cb(a, b, edgeA, edgeB, stepA, stepB);
-		}
-	}
-}
+/* =========================================================================
+ * Default Semantic Items (overridden dynamically by scenes-meta.json)
+ * ========================================================================= */
+export const SEMANTIC_ITEMS = [
+	{
+		id: 1,
+		tone: "hazard",
+		pos: [1.20, 0.85, -1.08],
+		en: { name: "POWER STRIP", status: "HAZARD" },
+		zh: { name: "排插过载", status: "危险隐患" },
+	},
+	{
+		id: 2,
+		tone: "hazard",
+		pos: [-1.32, 0.65, 0.94],
+		en: { name: "KETTLE & BOXES", status: "HAZARD" },
+		zh: { name: "电水壶与纸箱", status: "危险隐患" },
+	},
+	{
+		id: 3,
+		tone: "safe",
+		pos: [1.82, 0.48, -0.04],
+		en: { name: "EXTINGUISHER", status: "SAFE · CLEAR" },
+		zh: { name: "灭火器", status: "正常可用" },
+	},
+	{
+		id: 4,
+		tone: "safe",
+		pos: [2.06, 1.12, 0.73],
+		en: { name: "EGRESS DOOR", status: "CLEAR PATH" },
+		zh: { name: "疏散门通道", status: "畅通无阻" },
+	},
+	{
+		id: 5,
+		tone: "nominal",
+		pos: [0.52, 1.08, -1.36],
+		en: { name: "WORKSTATION", status: "NOMINAL" },
+		zh: { name: "电脑工作站", status: "状态正常" },
+	},
+];
 
 /* =========================================================================
  * LAYER A: Flat 3DGS Exhibition Plane (10,000 splats, pre-sorted by rank)
@@ -168,7 +145,6 @@ export function buildPlaneData() {
 		});
 	}
 
-	// Helper to push non-hero plane splats (indices 550..9999)
 	const pushDetail = (x, y, sx, sy, rot, col, alpha, isIcon = 0.0) => {
 		const dirLen = Math.hypot(x, y) || 0.001;
 		records.push({
@@ -188,7 +164,6 @@ export function buildPlaneData() {
 		});
 	};
 
-	// Normalized local icon coordinates: bracket half-extent (300 SVG units) == 1.0 local unit
 	const toIcon = (svgX, svgY) => [
 		(svgX - 500) / 300,
 		(500 - svgY) / 300,
@@ -268,28 +243,25 @@ export function buildPlaneData() {
 		pushDetail(px, py, (isMajor ? 0.028 : 0.018) / ICON_NORM_SIZE, (isMajor ? 0.028 : 0.018) / ICON_NORM_SIZE, 0, isMajor ? SILVER : SLATE_MID, isMajor ? 0.42 : 0.22, 1.0);
 	}
 
-	// 6) Architectural flat grid plane spanning the whole viewport (fill remaining up to TOTAL)
+	// 6) Architectural flat grid plane spanning the whole viewport
 	while (records.length < TOTAL) {
 		const mode = rand();
 		if (mode < 0.46) {
-			// Clean coordinate grid lines
 			const vertical = rand() < 0.56;
 			if (vertical) {
-				const gx = (Math.floor(range(-7, 8)) * 0.78);
+				const gx = Math.floor(range(-7, 8)) * 0.78;
 				const gy = range(-3.2, 3.2);
 				pushDetail(gx, gy, 0.018, 0.068, 0, SLATE_MID, range(0.12, 0.28), 0.0);
 			} else {
 				const gx = range(-5.6, 5.6);
-				const gy = (Math.floor(range(-4, 5)) * 0.78);
+				const gy = Math.floor(range(-4, 5)) * 0.78;
 				pushDetail(gx, gy, 0.068, 0.018, 0, SLATE_MID, range(0.12, 0.28), 0.0);
 			}
 		} else if (mode < 0.74) {
-			// Subtle obsidian surface dots / Gaussian grain
 			const gx = range(-5.6, 5.6);
 			const gy = range(-3.2, 3.2);
 			pushDetail(gx, gy, range(0.055, 0.14), range(0.032, 0.075), range(-0.4, 0.4), OBSIDIAN_HI, range(0.24, 0.48), 0.0);
 		} else {
-			// Delicate warm/cool halo around the SplatSafe dual-ellipse mark (local icon coords)
 			const a = rand() * Math.PI * 2;
 			const rr = range(0.75, 1.75);
 			const gx = Math.cos(a) * rr * 1.12;
@@ -308,7 +280,6 @@ export function buildPlaneData() {
 		}
 	}
 
-	// Keep the first HERO_SPARSE untouched, sort tail by rank ascending
 	const tail = records.slice(HERO_SPARSE).sort((a, b) => a.rank - b.rank);
 	const ordered = records.slice(0, HERO_SPARSE).concat(tail).slice(0, TOTAL);
 
@@ -356,713 +327,280 @@ export function buildPlaneData() {
 }
 
 /* =========================================================================
- * Shared Architectural Box Helper (built on edge-clamped stratifiedRect)
+ * .ssplat v1 Binary Loader (64-byte header + 24 bytes/splat)
+ * Precomputes 3D symmetric covariance Σ = R S S^T R^T for EWA projection.
  * ========================================================================= */
-function stratifiedBox(minX, maxX, minY, maxY, minZ, maxZ, faces, density, rand, pushFace) {
-	const dx = maxX - minX;
-	const dy = maxY - minY;
-	const dz = maxZ - minZ;
-	const cnt = (len) => Math.max(2, Math.round(len * density));
-	const overlap = 1.85;
+const SEMANTIC_COLORS_RGB = {
+	0: [0.27, 0.30, 0.36], // Neutral slate architecture after scan
+	1: [1.00, 0.34, 0.12], // HAZARD #ff561f (power strip)
+	2: [1.00, 0.56, 0.18], // HAZARD #fe8e2e (kettle & boxes)
+	3: [0.20, 0.83, 0.60], // SAFE #34d399 (extinguisher)
+	4: [0.22, 0.82, 0.62], // SAFE #38d19e (egress door)
+	5: [0.49, 0.83, 0.99], // NOMINAL #7dd3fc (workstation)
+};
 
-	for (const face of faces) {
-		if (face === "top") {
-			stratifiedRect(cnt(dx), cnt(dz), minX, maxX, minZ, maxZ, 0.2, rand, (x, z, ex, ez, sx, sz) => {
-				pushFace(x, maxY, z, 0, 1, 0, Math.min(sx * overlap, ex * 0.9 + 0.012), Math.min(sz * overlap, ez * 0.9 + 0.012), "top");
-			});
-		} else if (face === "front") {
-			stratifiedRect(cnt(dx), cnt(dy), minX, maxX, minY, maxY, 0.2, rand, (x, y, ex, ey, sx, sy) => {
-				pushFace(x, y, maxZ, 0, 0, 1, Math.min(sx * overlap, ex * 0.9 + 0.012), Math.min(sy * overlap, ey * 0.9 + 0.012), "front");
-			});
-		} else if (face === "back") {
-			stratifiedRect(cnt(dx), cnt(dy), minX, maxX, minY, maxY, 0.2, rand, (x, y, ex, ey, sx, sy) => {
-				pushFace(x, y, minZ, 0, 0, -1, Math.min(sx * overlap, ex * 0.9 + 0.012), Math.min(sy * overlap, ey * 0.9 + 0.012), "back");
-			});
-		} else if (face === "left") {
-			stratifiedRect(cnt(dz), cnt(dy), minZ, maxZ, minY, maxY, 0.2, rand, (z, y, ez, ey, sz, sy) => {
-				pushFace(minX, y, z, -1, 0, 0, Math.min(sz * overlap, ez * 0.9 + 0.012), Math.min(sy * overlap, ey * 0.9 + 0.012), "left");
-			});
-		} else if (face === "right") {
-			stratifiedRect(cnt(dz), cnt(dy), minZ, maxZ, minY, maxY, 0.2, rand, (z, y, ez, ey, sz, sy) => {
-				pushFace(maxX, y, z, 1, 0, 0, Math.min(sz * overlap, ez * 0.9 + 0.012), Math.min(sy * overlap, ey * 0.9 + 0.012), "right");
-			});
-		}
+export async function loadSplatBinary(url, { mode = "field", isMobile = false, onProgress = null } = {}) {
+	const resp = await fetch(url);
+	if (!resp.ok) {
+		throw new Error(`Failed to fetch ${url}: HTTP ${resp.status}`);
 	}
-}
 
-function packFieldRecords(records) {
-	// Sort strictly ascending by tier so GPU instanceCount ramps precision cleanly
-	records.sort((a, b) => a.tier - b.tier);
-	const count = records.length;
-	const startPos = new Float32Array(count * 3);
-	const targetPos = new Float32Array(count * 3);
-	const axisU = new Float32Array(count * 3);
-	const axisV = new Float32Array(count * 3);
-	const startRadius = new Float32Array(count);
-	const startColor = new Float32Array(count * 3);
-	const targetColor = new Float32Array(count * 3);
-	const alphas = new Float32Array(count);
-	const tiers = new Float32Array(count);
-	const phases = new Float32Array(count);
+	const totalBytes = Number(resp.headers.get("content-length")) || 0;
+	let arrayBuffer;
+	if (resp.body && totalBytes > 0 && onProgress) {
+		const reader = resp.body.getReader();
+		const chunks = [];
+		let loaded = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			chunks.push(value);
+			loaded += value.byteLength;
+			onProgress(Math.min(1, loaded / totalBytes));
+		}
+		const merged = new Uint8Array(loaded);
+		let off = 0;
+		for (const c of chunks) {
+			merged.set(c, off);
+			off += c.byteLength;
+		}
+		arrayBuffer = merged.buffer;
+	} else {
+		arrayBuffer = await resp.arrayBuffer();
+		if (onProgress) onProgress(1);
+	}
 
-	for (let i = 0; i < count; i++) {
-		const r = records[i];
-		startPos[i * 3] = r.sx;
-		startPos[i * 3 + 1] = r.sy;
-		startPos[i * 3 + 2] = r.sz;
-		targetPos[i * 3] = r.tx;
-		targetPos[i * 3 + 1] = r.ty;
-		targetPos[i * 3 + 2] = r.tz;
-		axisU[i * 3] = r.u[0];
-		axisU[i * 3 + 1] = r.u[1];
-		axisU[i * 3 + 2] = r.u[2];
-		axisV[i * 3] = r.v[0];
-		axisV[i * 3 + 1] = r.v[1];
-		axisV[i * 3 + 2] = r.v[2];
-		startRadius[i] = r.sRad;
-		startColor[i * 3] = r.sCol[0];
-		startColor[i * 3 + 1] = r.sCol[1];
-		startColor[i * 3 + 2] = r.sCol[2];
-		targetColor[i * 3] = r.tCol[0];
-		targetColor[i * 3 + 1] = r.tCol[1];
-		targetColor[i * 3 + 2] = r.tCol[2];
-		alphas[i] = r.alpha;
-		tiers[i] = count > 1 ? i / (count - 1) : 0;
-		phases[i] = r.phase;
+	// Transparently gunzip if magic bytes match gzip (0x1f 0x8b)
+	const headBytes = new Uint8Array(arrayBuffer, 0, Math.min(2, arrayBuffer.byteLength));
+	if (headBytes.length === 2 && headBytes[0] === 0x1f && headBytes[1] === 0x8b) {
+		if (typeof DecompressionStream !== "function") {
+			throw new Error("Browser does not support DecompressionStream('gzip')");
+		}
+		const ds = new DecompressionStream("gzip");
+		const stream = new Blob([arrayBuffer]).stream().pipeThrough(ds);
+		arrayBuffer = await new Response(stream).arrayBuffer();
+	}
+
+	const dv = new DataView(arrayBuffer);
+	const u8 = new Uint8Array(arrayBuffer);
+	const magic =
+		String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+	if (magic !== "SSPL") {
+		throw new Error(`Invalid .ssplat magic: ${magic}`);
+	}
+	const version = dv.getUint32(4, true);
+	if (version !== 1 && version !== 2) {
+		throw new Error(`Unsupported .ssplat version: ${version}`);
+	}
+	const rawCount = dv.getUint32(8, true);
+	const flags = dv.getUint32(12, true);
+	const minLogScale = dv.getFloat32(16, true);
+	const maxLogScale = dv.getFloat32(20, true);
+	const lsSpan = maxLogScale - minLogScale;
+
+	let bboxCenter, bboxHalf, bminX = 0, bminY = 0, bminZ = 0, bspanX = 1, bspanY = 1, bspanZ = 1;
+	if (version === 2) {
+		bminX = dv.getFloat32(24, true);
+		bminY = dv.getFloat32(28, true);
+		bminZ = dv.getFloat32(32, true);
+		bspanX = dv.getFloat32(36, true);
+		bspanY = dv.getFloat32(40, true);
+		bspanZ = dv.getFloat32(44, true);
+		bboxCenter = [bminX + bspanX * 0.5, bminY + bspanY * 0.5, bminZ + bspanZ * 0.5];
+		bboxHalf = [bspanX * 0.5, bspanY * 0.5, bspanZ * 0.5];
+	} else {
+		bboxCenter = [dv.getFloat32(24, true), dv.getFloat32(28, true), dv.getFloat32(32, true)];
+		bboxHalf = [dv.getFloat32(36, true), dv.getFloat32(40, true), dv.getFloat32(44, true)];
+	}
+
+	// Cap splat count slightly on mobile GPUs while keeping uniform distribution
+	const mobileCap = mode === "room" ? 42000 : 38000;
+	const stride = isMobile && rawCount > mobileCap ? Math.ceil(rawCount / mobileCap) : 1;
+	const count = stride === 1 ? rawCount : Math.ceil(rawCount / stride);
+
+	const texWidth = 1024;
+	const texHeight = Math.ceil(count / texWidth);
+	const texSlots = texWidth * texHeight;
+
+	// Texture payloads
+	const posMeta = new Float32Array(texSlots * 4);   // xyz = pos, w = tier (field) or semId (room)
+	const covA = new Float32Array(texSlots * 4);      // c00, c01, c02, c11
+	const covB = new Float32Array(texSlots * 4);      // c12, c22, startRadius/delay, phase
+	const colorAlpha = new Uint8Array(texSlots * 4);  // rgb, alpha
+	const altPos = new Float32Array(texSlots * 4);    // field: sphere start pos; room: far flight pos
+	const altColor = new Uint8Array(texSlots * 4);    // field: start tint; room: semantic class color
+
+	// CPU positions copy for ultra-fast 16-bit counting depth sort
+	const positions = new Float32Array(count * 3);
+
+	const { rand, range } = makeRng(mode === "room" ? 88421 : 55109);
+	const baseOff = 64;
+	const warmPalette = [hexToRgb(0xff561f), hexToRgb(0xfe8737), hexToRgb(0xfeab3e), hexToRgb(0xcbd0d8), hexToRgb(0x5278a8)];
+
+	const toI8 = (v) => (v > 127 ? v - 256 : v);
+	let dst = 0;
+	for (let src = 0; src < rawCount && dst < count; src += stride, dst++) {
+		let px, py, pz, lsu0, lsu1, lsu2, qx, qy, qz, qw, r, g, b, a, meta;
+		const dstNext = dst;
+		if (dstNext > 0 && dstNext % 14000 === 0) {
+			await new Promise((r) => setTimeout(r, 0));
+		}
+		if (version === 2) {
+			const xq = u8[baseOff + src] | (u8[baseOff + rawCount + src] << 8);
+			const yq = u8[baseOff + rawCount * 2 + src] | (u8[baseOff + rawCount * 3 + src] << 8);
+			const zq = u8[baseOff + rawCount * 4 + src] | (u8[baseOff + rawCount * 5 + src] << 8);
+			px = bminX + (xq / 65535) * bspanX;
+			py = bminY + (yq / 65535) * bspanY;
+			pz = bminZ + (zq / 65535) * bspanZ;
+			lsu0 = u8[baseOff + rawCount * 6 + src];
+			lsu1 = u8[baseOff + rawCount * 7 + src];
+			lsu2 = u8[baseOff + rawCount * 8 + src];
+			qx = toI8(u8[baseOff + rawCount * 9 + src]) / 127;
+			qy = toI8(u8[baseOff + rawCount * 10 + src]) / 127;
+			qz = toI8(u8[baseOff + rawCount * 11 + src]) / 127;
+			qw = toI8(u8[baseOff + rawCount * 12 + src]) / 127;
+			r = u8[baseOff + rawCount * 13 + src];
+			g = u8[baseOff + rawCount * 14 + src];
+			b = u8[baseOff + rawCount * 15 + src];
+			a = u8[baseOff + rawCount * 16 + src];
+			meta = u8[baseOff + rawCount * 17 + src];
+		} else {
+			const o = baseOff + src * 24;
+			px = dv.getFloat32(o, true);
+			py = dv.getFloat32(o + 4, true);
+			pz = dv.getFloat32(o + 8, true);
+			lsu0 = dv.getUint8(o + 12);
+			lsu1 = dv.getUint8(o + 13);
+			lsu2 = dv.getUint8(o + 14);
+			qx = dv.getInt8(o + 15) / 127;
+			qy = dv.getInt8(o + 16) / 127;
+			qz = dv.getInt8(o + 17) / 127;
+			qw = dv.getInt8(o + 18) / 127;
+			r = dv.getUint8(o + 19);
+			g = dv.getUint8(o + 20);
+			b = dv.getUint8(o + 21);
+			a = dv.getUint8(o + 22);
+			meta = dv.getUint8(o + 23);
+		}
+
+		const sx = Math.exp(minLogScale + (lsu0 / 255) * lsSpan);
+		const sy = Math.exp(minLogScale + (lsu1 / 255) * lsSpan);
+		const sz = Math.exp(minLogScale + (lsu2 / 255) * lsSpan);
+		const qlen = Math.hypot(qx, qy, qz, qw) || 1;
+		qx /= qlen; qy /= qlen; qz /= qlen; qw /= qlen;
+
+		// Rotation matrix R from quaternion (qx, qy, qz, qw)
+		const xx = qx * qx, yy = qy * qy, zz = qz * qz;
+		const xy = qx * qy, xz = qx * qz, yz = qy * qz;
+		const wx = qw * qx, wy = qw * qy, wz = qw * qz;
+
+		// M = R * diag(sx, sy, sz)
+		const m00 = (1 - 2 * (yy + zz)) * sx;
+		const m01 = (2 * (xy - wz)) * sy;
+		const m02 = (2 * (xz + wy)) * sz;
+		const m10 = (2 * (xy + wz)) * sx;
+		const m11 = (1 - 2 * (xx + zz)) * sy;
+		const m12 = (2 * (yz - wx)) * sz;
+		const m20 = (2 * (xz - wy)) * sx;
+		const m21 = (2 * (yz + wx)) * sy;
+		const m22 = (1 - 2 * (xx + yy)) * sz;
+
+		// Symmetric 3D covariance Σ = M * M^T
+		const c00 = m00 * m00 + m01 * m01 + m02 * m02;
+		const c01 = m00 * m10 + m01 * m11 + m02 * m12;
+		const c02 = m00 * m20 + m01 * m21 + m02 * m22;
+		const c11 = m10 * m10 + m11 * m11 + m12 * m12;
+		const c12 = m10 * m20 + m11 * m21 + m12 * m22;
+		const c22 = m20 * m20 + m21 * m21 + m22 * m22;
+
+		positions[dst * 3] = px;
+		positions[dst * 3 + 1] = py;
+		positions[dst * 3 + 2] = pz;
+
+		const k = dst * 4;
+		posMeta[k] = px;
+		posMeta[k + 1] = py;
+		posMeta[k + 2] = pz;
+
+		covA[k] = c00;
+		covA[k + 1] = c01;
+		covA[k + 2] = c02;
+		covA[k + 3] = c11;
+
+		covB[k] = c12;
+		covB[k + 1] = c22;
+		covB[k + 3] = rand() * Math.PI * 2; // phase
+
+		colorAlpha[k] = r;
+		colorAlpha[k + 1] = g;
+		colorAlpha[k + 2] = b;
+		colorAlpha[k + 3] = a;
+
+		if (mode === "field") {
+			const tier = meta / 255;
+			posMeta[k + 3] = tier;
+			// Multi-scale backlit sphere field swirling inward
+			const theta = rand() * Math.PI * 2;
+			const phi = Math.acos(range(-0.82, 0.82));
+			const rad = range(2.9, 7.2);
+			altPos[k] = bboxCenter[0] + rad * Math.sin(phi) * Math.cos(theta);
+			altPos[k + 1] = bboxCenter[1] + rad * Math.cos(phi) * 0.72;
+			altPos[k + 2] = bboxCenter[2] + rad * Math.sin(phi) * Math.sin(theta);
+			const szRoll = rand();
+			altPos[k + 3] = szRoll < 0.22 ? range(0.16, 0.26) : szRoll < 0.68 ? range(0.085, 0.15) : range(0.045, 0.085);
+			covB[k + 2] = Math.max(sx, sy, sz);
+
+			const tint = warmPalette[Math.floor(rand() * warmPalette.length)];
+			altColor[k] = Math.round((r * 0.55 + tint[0] * 255 * 0.45));
+			altColor[k + 1] = Math.round((g * 0.55 + tint[1] * 255 * 0.45));
+			altColor[k + 2] = Math.round((b * 0.55 + tint[2] * 255 * 0.45));
+			altColor[k + 3] = 255;
+		} else {
+			const semId = meta & 0x0f;
+			const delayBucket = (meta >> 4) & 0x0f;
+			posMeta[k + 3] = semId;
+			covB[k + 2] = (delayBucket / 15) * 0.38; // stagger delay
+
+			// Distant ellipsoids streaking inward from all directions
+			const theta = rand() * Math.PI * 2;
+			const elev = range(-0.28, 0.62);
+			const dist = range(6.5, 13.5);
+			altPos[k] = px * 0.4 + Math.cos(theta) * Math.cos(elev) * dist;
+			altPos[k + 1] = py + Math.sin(elev) * dist * 0.55 + 1.2;
+			altPos[k + 2] = pz * 0.4 + Math.sin(theta) * Math.cos(elev) * dist;
+			altPos[k + 3] = Math.max(sx, sy, sz);
+
+			const sc = SEMANTIC_COLORS_RGB[semId] || SEMANTIC_COLORS_RGB[0];
+			if (semId === 0) {
+				// Calm desaturated cool-slate architecture behind the scan plane
+				const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
+				altColor[k] = Math.round(clamp((lum * 0.46 + 0.14) * 255, 0, 255));
+				altColor[k + 1] = Math.round(clamp((lum * 0.49 + 0.16) * 255, 0, 255));
+				altColor[k + 2] = Math.round(clamp((lum * 0.56 + 0.21) * 255, 0, 255));
+			} else {
+				// Vibrant blended semantic glow preserving baked shading
+				altColor[k] = Math.round(clamp((sc[0] * 0.80 + (r / 255) * 0.20) * 255, 0, 255));
+				altColor[k + 1] = Math.round(clamp((sc[1] * 0.80 + (g / 255) * 0.20) * 255, 0, 255));
+				altColor[k + 2] = Math.round(clamp((sc[2] * 0.80 + (b / 255) * 0.20) * 255, 0, 255));
+			}
+			altColor[k + 3] = 255;
+		}
 	}
 
 	return {
 		count,
-		startPos,
-		targetPos,
-		axisU,
-		axisV,
-		startRadius,
-		startColor,
-		targetColor,
-		alphas,
-		tiers,
-		phases,
-	};
-}
-
-/** Directional brightness tint for crisp 3D box face separation */
-function shadeFace(col, face) {
-	if (face === "top") return [Math.min(1, col[0] * 1.16), Math.min(1, col[1] * 1.14), Math.min(1, col[2] * 1.12)];
-	if (face === "front" || face === "right") return col;
-	return [col[0] * 0.72, col[1] * 0.72, col[2] * 0.76];
-}
-
-/* =========================================================================
- * LAYER B: Dual-Pass Sphere Field -> Architectural Corner Study 3DGS Model
- * Returns { shell, interior, totalCount } so walls NEVER occlude furniture!
- * ========================================================================= */
-export function buildFieldData(isMobile = false) {
-	const { rand, range } = makeRng(20260718);
-	const shellRecs = [];
-	const interiorRecs = [];
-
-	const ox = isMobile ? 0.0 : 0.65;
-	const oy = isMobile ? -0.15 : 0.0;
-
-	const FIRE = hexToRgb(0xff561f);
-	const TANGERINE = hexToRgb(0xfe8737);
-	const AMBER = hexToRgb(0xfeab3e);
-	const LAMP_CORE = hexToRgb(0xffeab8);
-	const SILVER = hexToRgb(0xd8dce4);
-	const MONITOR_GLOW = hexToRgb(0x7cc8ff);
-
-	const WALL_COOL = hexToRgb(0x4c5261);
-	const WALL_WARM = hexToRgb(0xe8b17b);
-	const FLOOR_DARK = hexToRgb(0x323643);
-	const FLOOR_WARM = hexToRgb(0x9a704c);
-	const RUG_A = hexToRgb(0x485266);
-	const RUG_B = hexToRgb(0x635850);
-	const WOOD_LIGHT = hexToRgb(0xcf8e57);
-	const WOOD_MID = hexToRgb(0x9e663a);
-	const WOOD_DARK = hexToRgb(0x6b4227);
-	const METAL_DARK = hexToRgb(0x282d38);
-	const CHAIR_SEAT = hexToRgb(0x424a5c);
-	const CHAIR_BACK = hexToRgb(0x505a6f);
-
-	const makeStartSphere = (tier) => {
-		const isHeroBg = tier < 0.08;
-		const sx = range(isHeroBg ? -8.2 : -9.0, isHeroBg ? 8.2 : 9.0);
-		const sy = range(isHeroBg ? -4.8 : -5.4, isHeroBg ? 4.8 : 5.4);
-		const sz = range(isHeroBg ? -6.5 : -7.5, isHeroBg ? 4.2 : 4.6);
-		const sRad = isHeroBg
-			? (rand() < 0.16 ? range(0.42, 0.68) : rand() < 0.55 ? range(0.22, 0.42) : range(0.14, 0.24))
-			: range(0.10, 0.28);
-		const p = rand();
-		const sCol = p < 0.24 ? FIRE : p < 0.44 ? TANGERINE : p < 0.60 ? AMBER : p < 0.78 ? SILVER : hexToRgb(0x3d4b69);
-		return { sx, sy, sz, sRad, sCol };
-	};
-
-	const pickTier = (fineBias = 0) => {
-		const r = rand() + fineBias;
-		if (r < 0.08) return range(0.0, 0.075);
-		if (r < 0.36) return range(0.08, 0.42);
-		return range(0.42, 0.995);
-	};
-
-	const pushTo = (arr, tx, ty, tz, nx, ny, nz, su, sv, angle, tCol, alpha, tier) => {
-		const { sx, sy, sz, sRad, sCol } = makeStartSphere(tier);
-		const { u, v } = makeTangentAxes(nx, ny, nz, su, sv, angle);
-		arr.push({
-			sx, sy, sz, sRad, sCol,
-			tx: tx + ox, ty: ty + oy, tz,
-			u, v, tCol, alpha,
-			tier,
-			phase: rand() * Math.PI * 2,
-		});
-	};
-
-	const pushShell = (...args) => pushTo(shellRecs, ...args);
-	const pushInt = (...args) => pushTo(interiorRecs, ...args);
-
-	/* ---------- SHELL PASS (Floor + Contact Shadows + Rug + Walls + Trim) ---------- */
-	stratifiedRect(56, 50, -1.75, 1.75, -1.55, 1.65, 0.2, rand, (x, z, edgeX, edgeZ, stepX, stepZ) => {
-		// Skip dark floor strictly inside the rug so floor splats never bleed through it
-		if (x > -1.24 && x < 0.68 && z > -0.28 && z < 1.20) return;
-		const distLamp = Math.hypot(x - 0.85, z + 0.58);
-		const warm = clamp(1 - distLamp / 2.1, 0, 1);
-		const plank = Math.sin(z * 11.0) * 0.025 + (rand() - 0.5) * 0.015;
-		let col = mixRgb(FLOOR_DARK, FLOOR_WARM, clamp(warm * warm * 0.88 + plank, 0, 1));
-
-		let ao = 1.0;
-		if (x > 0.28 && x < 1.68 && z > -1.36 && z < -0.14) ao *= 0.48;
-		const chairD = Math.hypot(x - 0.50, z - 0.16);
-		if (chairD < 0.42) ao *= 0.58 + 0.42 * (chairD / 0.42);
-		const plantD = Math.hypot(x + 1.24, z - 0.56);
-		if (plantD < 0.28) ao *= 0.55 + 0.45 * (plantD / 0.28);
-
-		col = [col[0] * ao, col[1] * ao, col[2] * ao];
-		const su = Math.min(stepX * 1.68, edgeX * 0.92 + 0.022);
-		const sv = Math.min(stepZ * 1.68, edgeZ * 0.92 + 0.022);
-		pushShell(x, 0.0, z, 0, 1, 0, su, sv, 0, col, 0.98, pickTier(0));
-	});
-
-	stratifiedRect(32, 26, -1.28, 0.72, -0.32, 1.24, 0.16, rand, (x, z, edgeX, edgeZ, stepX, stepZ) => {
-		const distLamp = Math.hypot(x - 0.85, z + 0.58);
-		const warm = clamp(1 - distLamp / 2.2, 0, 1);
-		const weave = Math.sin((x + z) * 16) * 0.03;
-		const border = Math.min(edgeX, edgeZ) < 0.075 ? 0.18 : 0.0;
-		let col = mixRgb(RUG_A, RUG_B, clamp(warm * 0.65 + weave + border, 0, 1));
-		const chairD = Math.hypot(x - 0.50, z - 0.16);
-		if (chairD < 0.38) {
-			const k = 0.66 + 0.34 * (chairD / 0.38);
-			col = [col[0] * k, col[1] * k, col[2] * k];
-		}
-		const su = Math.min(stepX * 1.85, edgeX * 0.92 + 0.016);
-		const sv = Math.min(stepZ * 1.85, edgeZ * 0.92 + 0.016);
-		pushShell(x, 0.014, z, 0, 1, 0, su, sv, 0, col, 0.98, pickTier(0.02));
-	});
-
-	stratifiedRect(62, 46, -1.75, 1.75, 0.02, 2.38, 0.18, rand, (x, y, edgeX, edgeY, stepX, stepY) => {
-		const distLamp = Math.hypot(x - 0.92, y - 1.24);
-		const warm = clamp(1 - distLamp / 2.05, 0, 1);
-		const cornerAO = clamp(0.76 + 0.24 * (1 - Math.exp(-Math.hypot(x - 1.75, y) * 1.25)), 0.76, 1);
-		const tone = clamp(Math.pow(warm, 1.25) * 0.96 + (rand() - 0.5) * 0.018, 0, 1);
-		let col = mixRgb(WALL_COOL, WALL_WARM, tone);
-		col = [col[0] * cornerAO, col[1] * cornerAO, col[2] * cornerAO];
-		const su = Math.min(stepX * 1.48, edgeX * 0.9 + 0.022);
-		const sv = Math.min(stepY * 1.48, edgeY * 0.9 + 0.022);
-		pushShell(x, y, -1.55, 0, 0, 1, su, sv, 0, col, 0.96, pickTier(0));
-	});
-
-	stratifiedRect(56, 46, -1.55, 1.65, 0.02, 2.38, 0.18, rand, (z, y, edgeZ, edgeY, stepZ, stepY) => {
-		const distLamp = Math.hypot(z + 0.72, y - 1.20);
-		const warm = clamp(1 - distLamp / 1.95, 0, 1);
-		const cornerAO = clamp(0.76 + 0.24 * (1 - Math.exp(-Math.hypot(z + 1.55, y) * 1.25)), 0.76, 1);
-		const tone = clamp(Math.pow(warm, 1.2) * 0.95 + (rand() - 0.5) * 0.018, 0, 1);
-		let col = mixRgb(WALL_COOL, WALL_WARM, tone);
-		col = [col[0] * cornerAO, col[1] * cornerAO, col[2] * cornerAO];
-		const su = Math.min(stepZ * 1.48, edgeZ * 0.9 + 0.022);
-		const sv = Math.min(stepY * 1.48, edgeY * 0.9 + 0.022);
-		pushShell(1.75, y, z, -1, 0, 0, su, sv, 0, col, 0.96, pickTier(0.02));
-	});
-
-	for (let i = 0; i < 64; i++) {
-		const x = -1.72 + (i / 63) * 3.44;
-		pushShell(x, 0.048, -1.535, 0, 0, 1, 0.042, 0.028, 0, hexToRgb(0x636a7d), 0.95, pickTier(0.06));
-		pushShell(x, 2.38, -1.55, 0, 1, 0, 0.042, 0.018, 0, hexToRgb(0x7c8396), 0.95, pickTier(0.06));
-	}
-	for (let i = 0; i < 58; i++) {
-		const z = -1.52 + (i / 57) * 3.14;
-		pushShell(1.735, 0.048, z, -1, 0, 0, 0.042, 0.028, 0, hexToRgb(0x636a7d), 0.95, pickTier(0.06));
-		pushShell(1.75, 2.38, z, 0, 1, 0, 0.018, 0.042, 0, hexToRgb(0x7c8396), 0.95, pickTier(0.06));
-	}
-	for (let i = 0; i < 46; i++) {
-		const y = 0.04 + (i / 45) * 2.32;
-		pushShell(1.75, y, 1.65, 0, 0, 1, 0.018, 0.036, 0, hexToRgb(0x7c8396), 0.95, pickTier(0.06));
-		pushShell(-1.75, y, -1.55, -1, 0, 0, 0.018, 0.036, 0, hexToRgb(0x6e7588), 0.95, pickTier(0.06));
-	}
-
-	/* ---------- INTERIOR PASS (ALWAYS rendered AFTER shell so walls never occlude furniture!) ---------- */
-	// Under-desk supports go into shellRecs so they render cleanly underneath the bright tabletop
-	stratifiedBox(1.22, 1.64, 0.02, 0.74, -1.28, -0.22, ["front", "left"], 16, rand, (x, y, z, nx, ny, nz, su, sv, face) => {
-		const isSeam = Math.abs(y - 0.26) < 0.018 || Math.abs(y - 0.50) < 0.018;
-		const col = isSeam ? hexToRgb(0x3a2415) : shadeFace(WOOD_DARK, face);
-		pushShell(x, y, z, nx, ny, nz, su, sv, 0, col, 0.98, pickTier(0.05));
-	});
-	for (const pullY of [0.14, 0.38, 0.62]) {
-		stratifiedBox(1.37, 1.49, pullY - 0.012, pullY + 0.012, -0.215, -0.20, ["front"], 14, rand, (x, y, z, nx, ny, nz, su, sv) => {
-			pushShell(x, y, z, nx, ny, nz, su, sv, 0, SILVER, 0.98, pickTier(0.14));
-		});
-	}
-	stratifiedBox(0.36, 0.41, 0.02, 0.74, -1.26, -1.21, ["front", "left", "right"], 14, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		pushShell(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(WOOD_DARK, f), 0.98, pickTier(0.06));
-	});
-	stratifiedBox(0.36, 0.41, 0.02, 0.74, -0.28, -0.23, ["front", "left", "right"], 14, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		pushShell(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(WOOD_DARK, f), 0.98, pickTier(0.06));
-	});
-	// Crisp bright wooden desk tabletop rendered on top in interiorRecs
-	stratifiedBox(0.32, 1.66, 0.74, 0.79, -1.32, -0.18, ["top", "front", "left"], 18, rand, (x, y, z, nx, ny, nz, su, sv, face) => {
-		const lampGlow = clamp(1 - Math.hypot(x - 1.12, z + 0.80) / 0.88, 0, 1);
-		let col = shadeFace(mixRgb(WOOD_MID, WOOD_LIGHT, 0.35 + 0.1 * Math.sin(z * 18)), face);
-		if (face === "top") col = mixRgb(col, LAMP_CORE, lampGlow * 0.42);
-		pushInt(x, y, z, nx, ny, nz, su, sv, 0, col, 0.98, pickTier(0.04));
-	});
-
-	stratifiedBox(0.68, 0.84, 0.795, 0.815, -1.14, -1.00, ["top", "front"], 14, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		pushInt(x, y, z, nx, ny, nz, su, sv, 0, METAL_DARK, 0.98, pickTier(0.12));
-	});
-	stratifiedBox(0.74, 0.78, 0.815, 0.96, -1.10, -1.07, ["front"], 14, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		pushInt(x, y, z, nx, ny, nz, su, sv, 0, hexToRgb(0x434957), 0.98, pickTier(0.12));
-	});
-	stratifiedBox(0.48, 1.04, 0.93, 1.26, -1.07, -1.04, ["front", "top", "left", "right"], 20, rand, (x, y, z, nx, ny, nz, su, sv, face) => {
-		const isBezel = face !== "front" || x < 0.51 || x > 1.01 || y < 0.96 || y > 1.23;
-		const screenGrad = clamp((y - 0.96) / 0.27, 0, 1);
-		const col = isBezel ? METAL_DARK : mixRgb(hexToRgb(0x4f9ee0), MONITOR_GLOW, screenGrad * 0.65);
-		pushInt(x, y, z, nx, ny, nz, su, sv, 0, col, 0.98, pickTier(0.08));
-	});
-	stratifiedBox(0.56, 0.88, 0.795, 0.81, -0.72, -0.46, ["top"], 16, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		const isSpine = Math.abs(x - 0.72) < 0.015;
-		pushInt(x, y, z, nx, ny, nz, su, sv, 0, isSpine ? hexToRgb(0x6e7588) : SILVER, 0.96, pickTier(0.14));
-	});
-
-	for (let i = 0; i < 60; i++) {
-		const a = (i / 60) * Math.PI * 2;
-		const r = (i % 3 === 0 ? 0.095 : 0.055);
-		pushInt(1.26 + Math.cos(a) * r, 0.802, -0.82 + Math.sin(a) * r, 0, 1, 0, 0.026, 0.026, 0, FIRE, 0.98, pickTier(0.12));
-	}
-	for (let i = 0; i < 36; i++) {
-		const t = i / 35;
-		const x = 1.26 - Math.sin(t * Math.PI * 0.62) * 0.19;
-		const y = 0.80 + t * 0.56;
-		pushInt(x, y, -0.82, 0, 0, 1, 0.016, 0.022, 0.25, TANGERINE, 0.98, pickTier(0.12));
-	}
-	for (let rIdx = 0; rIdx < 4; rIdx++) {
-		const t = rIdx / 3;
-		const rad = 0.04 + t * 0.11;
-		const cnt = 12 + rIdx * 8;
-		for (let i = 0; i < cnt; i++) {
-			const a = (i / cnt) * Math.PI * 2;
-			pushInt(1.07 + Math.cos(a) * rad, 1.38 - t * 0.09, -0.82 + Math.sin(a) * rad, Math.cos(a), 0.45, Math.sin(a), 0.028, 0.024, 0, mixRgb(FIRE, AMBER, t * 0.45), 0.98, pickTier(0.12));
-		}
-	}
-	for (let i = 0; i < 180; i++) {
-		const t = rand();
-		const rad = 0.04 + t * 0.34;
-		const a = rand() * Math.PI * 2;
-		const rr = rad * Math.sqrt(rand());
-		pushInt(1.07 + Math.cos(a) * rr, 1.26 - t * 0.42, -0.82 + Math.sin(a) * rr, 0, 0, 1, 0.042, 0.042, 0, mixRgb(LAMP_CORE, AMBER, t), (1 - t * 0.72) * 0.28, pickTier(0.18));
-	}
-
-	const chAng = 0.32;
-	const ca = Math.cos(chAng);
-	const sa = Math.sin(chAng);
-	const chPt = (lx, ly, lz) => [0.50 + lx * ca - lz * sa, ly, 0.18 + lx * sa + lz * ca];
-	stratifiedBox(-0.24, 0.24, 0.42, 0.48, -0.22, 0.22, ["top", "front", "left", "right"], 16, rand, (lx, ly, lz, nx, ny, nz, su, sv, face) => {
-		const [wx, wy, wz] = chPt(lx, ly, lz);
-		pushInt(wx, wy, wz, nx * ca - nz * sa, ny, nx * sa + nz * ca, su, sv, 0, shadeFace(CHAIR_SEAT, face), 0.98, pickTier(0.06));
-	});
-	stratifiedBox(-0.23, 0.23, 0.54, 0.92, 0.19, 0.24, ["front", "back", "top", "left", "right"], 14, rand, (lx, ly, lz, nx, ny, nz, su, sv, face) => {
-		const [wx, wy, wz] = chPt(lx, ly, lz);
-		pushInt(wx, wy, wz, nx * ca - nz * sa, ny, nx * sa + nz * ca, su, sv, 0, shadeFace(CHAIR_BACK, face), 0.98, pickTier(0.06));
-	});
-	for (const [lx, lz] of [[-0.19, -0.17], [0.19, -0.17], [-0.19, 0.17], [0.19, 0.17]]) {
-		for (let i = 0; i < 12; i++) {
-			const ly = 0.03 + (i / 11) * 0.40;
-			const [wx, wy, wz] = chPt(lx, ly, lz);
-			pushInt(wx, wy, wz, ca, 0, sa, 0.018, 0.028, 0, WOOD_DARK, 0.98, pickTier(0.1));
-			pushInt(wx, wy, wz, -sa, 0, ca, 0.018, 0.028, 0, WOOD_DARK, 0.98, pickTier(0.1));
-		}
-	}
-
-	const bookPalette = [0xc96444, 0x567a99, 0xd8a862, 0x4b7f68, 0x8d95a6, 0xb85942];
-	for (let sIdx = 0; sIdx < 3; sIdx++) {
-		const syBase = 0.88 + sIdx * 0.44;
-		stratifiedBox(-1.42, -0.34, syBase, syBase + 0.035, -1.53, -1.24, ["top", "front"], 16, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-			pushInt(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(WOOD_MID, f), 0.98, pickTier(0.08));
-		});
-		let bx = -1.36 + (sIdx % 2) * 0.08;
-		for (let b = 0; b < 7 && bx < -0.52; b++) {
-			const bw = range(0.055, 0.085);
-			const bh = range(0.21, 0.30);
-			const bCol = hexToRgb(bookPalette[(b + sIdx * 2) % bookPalette.length]);
-			stratifiedBox(bx, bx + bw, syBase + 0.035, syBase + 0.035 + bh, -1.48, -1.30, ["front", "right", "top"], 18, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-				pushInt(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(bCol, f), 0.98, pickTier(0.12));
-			});
-			bx += bw + range(0.015, 0.05);
-		}
-	}
-
-	for (let r = 0; r < 6; r++) {
-		const t = r / 5;
-		const rad = 0.105 + t * 0.045;
-		const y = 0.04 + t * 0.28;
-		for (let i = 0; i < 16; i++) {
-			const a = (i / 16) * Math.PI * 2;
-			pushInt(-1.24 + Math.cos(a) * rad, y, 0.56 + Math.sin(a) * rad, Math.cos(a), 0.15, Math.sin(a), 0.028, 0.032, 0, hexToRgb(0xb86d4d), 0.98, pickTier(0.1));
-		}
-	}
-	const leafGreens = [0x3d7b5c, 0x4b916c, 0x2f634a];
-	for (let i = 0; i < 180; i++) {
-		const a = i * 2.39996;
-		const h = 0.34 + (i / 180) * 0.58;
-		const rr = 0.05 + Math.sin((i / 180) * Math.PI) * 0.22;
-		const col = hexToRgb(leafGreens[i % leafGreens.length]);
-		pushInt(-1.24 + Math.cos(a) * rr, h, 0.56 + Math.sin(a) * rr, Math.cos(a), 0.55, Math.sin(a), 0.042, 0.022, a * 0.5, col, 0.96, pickTier(0.14));
-	}
-
-	const shell = packFieldRecords(shellRecs);
-	const interior = packFieldRecords(interiorRecs);
-	return {
-		shell,
-		interior,
-		totalCount: shell.count + interior.count,
-	};
-}
-
-/* =========================================================================
- * LAYER C: Distant Ellipsoids -> Full Room -> Volumetric Semantic Scan
- * Strictly painter-ordered back-to-front with crisp stratified 3D furniture
- * and 5 unmistakably recognizable Semantic Objects.
- * ========================================================================= */
-export const SEMANTIC_ITEMS = [
-	{
-		id: 1,
-		tone: "hazard",
-		pos: [1.46, 0.80, -0.52],
-		en: { name: "POWER STRIP", status: "HAZARD" },
-		zh: { name: "排插过载", status: "危险隐患" },
-	},
-	{
-		id: 2,
-		tone: "hazard",
-		pos: [-1.34, 0.72, -0.82],
-		en: { name: "KETTLE & BOXES", status: "HAZARD" },
-		zh: { name: "电水壶与纸箱", status: "危险隐患" },
-	},
-	{
-		id: 3,
-		tone: "safe",
-		pos: [-0.98, 0.58, 1.32],
-		en: { name: "EXTINGUISHER", status: "SAFE · CLEAR" },
-		zh: { name: "灭火器", status: "正常可用" },
-	},
-	{
-		id: 4,
-		tone: "safe",
-		pos: [0.08, 1.28, 1.60],
-		en: { name: "EGRESS DOOR", status: "SAFE · 1.18M" },
-		zh: { name: "疏散出口", status: "畅通 1.18m" },
-	},
-	{
-		id: 5,
-		tone: "nominal",
-		pos: [0.76, 1.06, -1.16],
-		en: { name: "STUDY MONITOR", status: "SAFE" },
-		zh: { name: "桌面显示器", status: "低风险" },
-	},
-];
-
-export function buildRoomData() {
-	const { rand, range } = makeRng(20261225);
-	const records = [];
-
-	const FIRE = hexToRgb(0xff561f);
-	const TANGERINE = hexToRgb(0xfe8737);
-	const AMBER = hexToRgb(0xfeab3e);
-	const SAFE_EMERALD = hexToRgb(0x34d399);
-	const NOMINAL_CYAN = hexToRgb(0x7dd3fc);
-	const SILVER = hexToRgb(0xd8dce4);
-
-	const FLOOR_A = hexToRgb(0x303542);
-	const FLOOR_WARM = hexToRgb(0x966e4d);
-	const WALL_COOL = hexToRgb(0x4f5566);
-	const WALL_WARM = hexToRgb(0xe4ab74);
-	const WOOD_DARK = hexToRgb(0x6b4227);
-	const WOOD_MID = hexToRgb(0xa46c3e);
-	const WOOD_LIGHT = hexToRgb(0xcf8e57);
-	const BED_FRAME = hexToRgb(0x4e3524);
-	const BED_SHEET = hexToRgb(0x5d6782);
-	const BED_BLANKET = hexToRgb(0x3e475e);
-	const PILLOW_COL = hexToRgb(0xc8cdd8);
-	const METAL_DARK = hexToRgb(0x282d38);
-	const SLATE_ARCH = hexToRgb(0x333949);
-
-	const makeFarOrigin = (delayBase) => {
-		const az = range(0, Math.PI * 2);
-		const el = range(-0.42, 0.72);
-		const rad = range(11.0, 22.0);
-		const fx = Math.cos(az) * Math.cos(el) * rad;
-		const fy = Math.sin(el) * rad + 2.2;
-		const fz = -Math.abs(Math.sin(az)) * rad * 0.85 - 3.0 + (rand() < 0.25 ? range(5, 11) : 0);
-		const p = rand();
-		const farCol = p < 0.34 ? FIRE : p < 0.62 ? TANGERINE : p < 0.84 ? AMBER : SILVER;
-		return { fx, fy, fz, farCol, delay: clamp(delayBase + range(0, 0.12), 0, 0.52) };
-	};
-
-	const push = (tx, ty, tz, nx, ny, nz, su, sv, angle, optCol, semCol, alpha, semId, delayBase) => {
-		const { fx, fy, fz, farCol, delay } = makeFarOrigin(delayBase);
-		const { u, v } = makeTangentAxes(nx, ny, nz, su, sv, angle);
-		records.push({
-			fx, fy, fz, farCol, delay,
-			tx, ty, tz,
-			u, v,
-			optCol, semCol,
-			alpha,
-			semId,
-			phase: rand() * Math.PI * 2,
-		});
-	};
-
-	/* 1) Stratified Floor + Back Wall + Right Wall + Baseboards/Caps (no detached hallway slab) */
-	stratifiedRect(60, 48, -2.22, 2.22, -1.68, 1.62, 0.2, rand, (x, z, edgeX, edgeZ, stepX, stepZ) => {
-		const dl = Math.hypot(x - 1.1, z + 0.56);
-		const warm = clamp(1 - dl / 2.2, 0, 1);
-		let col = mixRgb(FLOOR_A, FLOOR_WARM, clamp(Math.pow(warm, 1.3) * 0.88 + 0.02 * Math.sin(z * 10), 0, 1));
-		let ao = 1.0;
-		if (x > -2.06 && x < -0.60 && z > -1.50 && z < 0.20) ao *= 0.48;
-		if (x > 0.48 && x < 2.02 && z > -1.36 && z < -0.14) ao *= 0.48;
-		if (Math.hypot(x + 0.98, z - 1.32) < 0.22) ao *= 0.56;
-		col = [col[0] * ao, col[1] * ao, col[2] * ao];
-		push(x, 0.0, z, 0, 1, 0, Math.min(stepX * 1.48, edgeX * 0.9 + 0.022), Math.min(stepZ * 1.48, edgeZ * 0.9 + 0.022), 0, col, SLATE_ARCH, 0.96, 0, 0.02);
-	});
-
-	stratifiedRect(60, 42, -2.22, 2.22, 0.02, 2.32, 0.18, rand, (x, y, edgeX, edgeY, stepX, stepY) => {
-		const dl = Math.hypot(x - 1.0, y - 1.2);
-		const warm = clamp(1 - dl / 2.05, 0, 1);
-		const cornerAO = clamp(0.76 + 0.24 * (1 - Math.exp(-Math.hypot(x - 2.22, y) * 1.2)), 0.76, 1);
-		let col = mixRgb(WALL_COOL, WALL_WARM, clamp(Math.pow(warm, 1.25) * 0.94 + (rand() - 0.5) * 0.016, 0, 1));
-		col = [col[0] * cornerAO, col[1] * cornerAO, col[2] * cornerAO];
-		push(x, y, -1.68, 0, 0, 1, Math.min(stepX * 1.48, edgeX * 0.9 + 0.022), Math.min(stepY * 1.48, edgeY * 0.9 + 0.022), 0, col, SLATE_ARCH, 0.96, 0, 0.05);
-	});
-
-	stratifiedRect(50, 42, -1.68, 1.62, 0.02, 2.32, 0.18, rand, (z, y, edgeZ, edgeY, stepZ, stepY) => {
-		const dl = Math.hypot(z + 0.56, y - 1.18);
-		const warm = clamp(1 - dl / 1.95, 0, 1);
-		const cornerAO = clamp(0.76 + 0.24 * (1 - Math.exp(-Math.hypot(z + 1.68, y) * 1.2)), 0.76, 1);
-		let col = mixRgb(WALL_COOL, WALL_WARM, clamp(Math.pow(warm, 1.2) * 0.92 + (rand() - 0.5) * 0.016, 0, 1));
-		col = [col[0] * cornerAO, col[1] * cornerAO, col[2] * cornerAO];
-		push(2.22, y, z, -1, 0, 0, Math.min(stepZ * 1.48, edgeZ * 0.9 + 0.022), Math.min(stepY * 1.48, edgeY * 0.9 + 0.022), 0, col, SLATE_ARCH, 0.96, 0, 0.08);
-	});
-
-	for (let i = 0; i < 66; i++) {
-		const x = -2.18 + (i / 65) * 4.36;
-		push(x, 0.048, -1.665, 0, 0, 1, 0.045, 0.026, 0, hexToRgb(0x666d80), SLATE_ARCH, 0.95, 0, 0.1);
-		push(x, 2.32, -1.68, 0, 1, 0, 0.045, 0.018, 0, hexToRgb(0x7c8396), SLATE_ARCH, 0.95, 0, 0.1);
-	}
-	for (let i = 0; i < 52; i++) {
-		const z = -1.64 + (i / 51) * 3.24;
-		push(2.205, 0.048, z, -1, 0, 0, 0.045, 0.026, 0, hexToRgb(0x666d80), SLATE_ARCH, 0.95, 0, 0.1);
-		push(2.22, 2.32, z, 0, 1, 0, 0.018, 0.045, 0, hexToRgb(0x7c8396), SLATE_ARCH, 0.95, 0, 0.1);
-	}
-
-	/* 3) Crisp Stratified Room Furniture (Bed, Desk + Drawers, Lamp) */
-	stratifiedBox(-2.02, -0.64, 0.04, 0.30, -1.46, 0.16, ["front", "right"], 12, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(BED_FRAME, f), hexToRgb(0x282e3c), 0.97, 0, 0.16);
-	});
-	stratifiedBox(-1.98, -0.68, 0.30, 0.50, -1.42, 0.12, ["top", "front", "right"], 13, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		const isBlanket = z > -0.66;
-		push(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(isBlanket ? BED_BLANKET : BED_SHEET, f), hexToRgb(0x2f3646), 0.97, 0, 0.18);
-	});
-	stratifiedBox(-1.82, -0.84, 0.50, 0.62, -1.36, -1.04, ["top", "front", "right"], 13, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(PILLOW_COL, f), hexToRgb(0x41495c), 0.97, 0, 0.2);
-	});
-
-	stratifiedBox(0.50, 2.00, 0.72, 0.77, -1.34, -0.18, ["top", "front", "left"], 15, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		const glow = clamp(1 - Math.hypot(x - 1.12, z + 0.80) / 0.85, 0, 1);
-		let col = shadeFace(mixRgb(WOOD_MID, WOOD_LIGHT, 0.32), f);
-		if (f === "top") col = mixRgb(col, hexToRgb(0xffe4ad), glow * 0.36);
-		push(x, y, z, nx, ny, nz, su, sv, 0, col, hexToRgb(0x3a4152), 0.98, 0, 0.18);
-	});
-	stratifiedBox(1.54, 1.98, 0.02, 0.72, -1.30, -0.22, ["front", "left"], 13, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		const isSeam = Math.abs(y - 0.25) < 0.018 || Math.abs(y - 0.49) < 0.018;
-		push(x, y, z, nx, ny, nz, su, sv, 0, isSeam ? hexToRgb(0x3a2415) : shadeFace(WOOD_DARK, f), hexToRgb(0x2c3240), 0.98, 0, 0.2);
-	});
-	for (const [lx, lz] of [[0.56, -1.28], [0.56, -0.26]]) {
-		stratifiedBox(lx - 0.024, lx + 0.024, 0.02, 0.72, lz - 0.024, lz + 0.024, ["front", "left", "right"], 12, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-			push(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(WOOD_DARK, f), hexToRgb(0x2c3240), 0.98, 0, 0.2);
-		});
-	}
-	for (let i = 0; i < 40; i++) {
-		const t = i / 39;
-		push(1.12 - Math.sin(t * Math.PI * 0.55) * 0.14, 0.78 + t * 0.48, -0.82, 0, 0, 1, 0.016, 0.022, 0, TANGERINE, hexToRgb(0x4b5263), 0.96, 0, 0.24);
-	}
-	for (let i = 0; i < 64; i++) {
-		const a = (i / 64) * Math.PI * 2;
-		const r = ((i % 4) + 1) * 0.028;
-		push(0.98 + Math.cos(a) * r, 1.28 - r * 0.5, -0.82 + Math.sin(a) * r, Math.cos(a), 0.4, Math.sin(a), 0.026, 0.022, 0, mixRgb(FIRE, AMBER, 0.45), hexToRgb(0x525a6c), 0.96, 0, 0.24);
-	}
-
-	/* 4) Front Partition Wall (flush full width, low-opacity cutaway with crisp doorway opening) */
-	stratifiedRect(54, 30, -2.22, 2.22, 0.04, 2.32, 0.16, rand, (x, y, ex, ey, sx, sy) => {
-		if (x > -0.46 && x < 0.60 && y < 1.88) return;
-		const isFrame = Math.abs(x - 0.60) < 0.08 || Math.abs(x + 0.46) < 0.08 || Math.abs(y - 1.88) < 0.08;
-		if (isFrame) return;
-		push(x, y, 1.60, 0, 0, -1, Math.min(sx * 1.4, ex * 0.9 + 0.018), Math.min(sy * 1.4, ey * 0.9 + 0.018), 0, WALL_COOL, hexToRgb(0x282d39), 0.16, 0, 0.14);
-	});
-
-	/* 5) 5 UNMISTAKABLY RECOGNIZABLE SEMANTIC OBJECTS */
-	// ID 1 — HAZARD: Power Strip Bar + 4 dark sockets + red switch + cord loop
-	stratifiedBox(1.24, 1.68, 0.775, 0.82, -0.58, -0.45, ["top", "front", "left"], 28, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		const isSwitch = f === "top" && x > 1.28 && x < 1.34 && z > -0.54 && z < -0.49;
-		const isSocket = f === "top" && x > 1.36 && x < 1.64 && Math.abs(((x - 1.36) * 14) % 1 - 0.5) < 0.22 && Math.abs(z + 0.515) < 0.04;
-		const optCol = isSwitch ? FIRE : isSocket ? METAL_DARK : shadeFace(hexToRgb(0xc6beb4), f);
-		const semCol = isSwitch ? AMBER : isSocket ? hexToRgb(0x551806) : FIRE;
-		push(x, y, z, nx, ny, nz, su, sv, 0, optCol, semCol, 0.99, 1, 0.30);
-	});
-	for (let i = 0; i < 60; i++) {
-		const t = i / 59;
-		push(1.68 + Math.sin(t * Math.PI) * 0.14, 0.785, -0.52 - t * 0.28, 0, 1, 0, 0.018, 0.018, 0, METAL_DARK, TANGERINE, 0.96, 1, 0.32);
-	}
-
-	// ID 2 — HAZARD: Stacked Cardboard Boxes + Cylindrical Metallic Electric Kettle
-	stratifiedBox(-1.66, -1.04, 0.50, 0.76, -1.08, -0.58, ["top", "front", "right"], 18, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		const isTape = f === "top" && Math.abs(z + 0.83) < 0.032;
-		push(x, y, z, nx, ny, nz, su, sv, 0, isTape ? hexToRgb(0xcbb38b) : shadeFace(hexToRgb(0xb0865c), f), isTape ? AMBER : shadeFace(TANGERINE, f), 0.99, 2, 0.31);
-	});
-	stratifiedBox(-1.54, -1.16, 0.76, 0.96, -1.00, -0.68, ["top", "front", "right"], 18, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, shadeFace(hexToRgb(0x9e744c), f), shadeFace(FIRE, f), 0.99, 2, 0.32);
-	});
-	for (let r = 0; r < 10; r++) {
-		const t = r / 9;
-		const rad = 0.088 * (1 - t * 0.16);
-		const y = 0.77 + t * 0.24;
-		for (let i = 0; i < 20; i++) {
-			const a = (i / 20) * Math.PI * 2;
-			push(-1.26 + Math.cos(a) * rad, y, -0.82 + Math.sin(a) * rad, Math.cos(a), 0.1, Math.sin(a), 0.022, 0.024, 0, SILVER, AMBER, 0.99, 2, 0.33);
-		}
-	}
-	for (let i = 0; i < 18; i++) {
-		const t = i / 17;
-		push(-1.16 + Math.sin(t * Math.PI) * 0.05, 0.80 + t * 0.18, -0.82, 1, 0, 0, 0.015, 0.015, 0, METAL_DARK, FIRE, 0.98, 2, 0.33);
-	}
-
-	// ID 3 — SAFE: Crimson Dry-Powder Fire Extinguisher + White Label Band + Valve
-	for (let r = 0; r < 18; r++) {
-		const t = r / 17;
-		const rad = t > 0.86 ? 0.095 * (1 - (t - 0.86) * 3.8) : 0.095;
-		const y = 0.18 + t * 0.68;
-		const isBand = t > 0.36 && t < 0.60;
-		for (let i = 0; i < 22; i++) {
-			const a = (i / 22) * Math.PI * 2;
-			push(-0.98 + Math.cos(a) * rad, y, 1.32 + Math.sin(a) * rad, Math.cos(a), 0.08, Math.sin(a), 0.024, 0.032, 0, isBand ? SILVER : hexToRgb(0xd1382e), isBand ? hexToRgb(0xa7f3d0) : SAFE_EMERALD, 0.99, 3, 0.33);
-		}
-	}
-	stratifiedBox(-1.02, -0.94, 0.86, 0.95, 1.28, 1.36, ["top", "front", "right"], 18, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, METAL_DARK, hexToRgb(0x6ee7b7), 0.99, 3, 0.34);
-	});
-
-	// ID 4 — SAFE: Doorway Wood Frame + Clean Outlined Egress Clearance Zone
-	stratifiedBox(-0.52, -0.44, 0.02, 1.92, 1.56, 1.64, ["front", "right"], 15, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, WOOD_MID, SAFE_EMERALD, 0.98, 4, 0.33);
-	});
-	stratifiedBox(0.58, 0.66, 0.02, 1.92, 1.56, 1.64, ["front", "left"], 15, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, WOOD_MID, SAFE_EMERALD, 0.98, 4, 0.33);
-	});
-	stratifiedBox(-0.52, 0.66, 1.84, 1.94, 1.56, 1.64, ["front", "top"], 15, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, WOOD_MID, SAFE_EMERALD, 0.98, 4, 0.33);
-	});
-	for (let i = 0; i < 36; i++) {
-		const u = i / 35;
-		const px = -0.42 + u * 0.98;
-		push(px, 0.022, 1.08, 0, 1, 0, 0.028, 0.022, 0, hexToRgb(0x4b5365), SAFE_EMERALD, 0.95, 4, 0.34);
-		push(px, 0.022, 1.58, 0, 1, 0, 0.028, 0.022, 0, hexToRgb(0x4b5365), SAFE_EMERALD, 0.95, 4, 0.34);
-	}
-	for (let i = 0; i < 20; i++) {
-		const u = i / 19;
-		const pz = 1.08 + u * 0.50;
-		push(-0.42, 0.022, pz, 0, 1, 0, 0.022, 0.028, 0, hexToRgb(0x4b5365), SAFE_EMERALD, 0.95, 4, 0.34);
-		push(0.56, 0.022, pz, 0, 1, 0, 0.022, 0.028, 0, hexToRgb(0x4b5365), SAFE_EMERALD, 0.95, 4, 0.34);
-	}
-	for (let c = 0; c < 2; c++) {
-		const cz = 1.24 + c * 0.16;
-		for (let s = 0; s < 10; s++) {
-			const off = (s / 9) * 0.16;
-			push(0.07 - off, 0.022, cz - off * 0.5, 0, 1, 0, 0.022, 0.018, 0, hexToRgb(0x485164), SAFE_EMERALD, 0.85, 4, 0.35);
-			push(0.07 + off, 0.022, cz - off * 0.5, 0, 1, 0, 0.022, 0.018, 0, hexToRgb(0x485164), SAFE_EMERALD, 0.85, 4, 0.35);
-		}
-	}
-
-	// ID 5 — SAFE / NOMINAL: Widescreen Study Monitor + Stand
-	stratifiedBox(0.68, 0.84, 0.775, 0.795, -1.20, -1.10, ["top", "front"], 16, rand, (x, y, z, nx, ny, nz, su, sv) => {
-		push(x, y, z, nx, ny, nz, su, sv, 0, METAL_DARK, NOMINAL_CYAN, 0.98, 5, 0.33);
-	});
-	stratifiedBox(0.52, 1.00, 0.89, 1.22, -1.18, -1.15, ["front", "top", "left", "right"], 24, rand, (x, y, z, nx, ny, nz, su, sv, f) => {
-		const isBezel = f !== "front" || x < 0.55 || x > 0.97 || y < 0.92 || y > 1.19;
-		const optCol = isBezel ? METAL_DARK : mixRgb(hexToRgb(0x528db8), NOMINAL_CYAN, clamp((y - 0.92) / 0.27, 0, 1) * 0.55);
-		const semCol = isBezel ? hexToRgb(0x38bdf8) : NOMINAL_CYAN;
-		push(x, y, z, nx, ny, nz, su, sv, 0, optCol, semCol, 0.99, 5, 0.34);
-	});
-
-	const count = records.length;
-	const farPos = new Float32Array(count * 3);
-	const targetPos = new Float32Array(count * 3);
-	const axisU = new Float32Array(count * 3);
-	const axisV = new Float32Array(count * 3);
-	const farColor = new Float32Array(count * 3);
-	const optColor = new Float32Array(count * 3);
-	const semColor = new Float32Array(count * 3);
-	const alphas = new Float32Array(count);
-	const semId = new Float32Array(count);
-	const delays = new Float32Array(count);
-	const phases = new Float32Array(count);
-
-	for (let i = 0; i < count; i++) {
-		const r = records[i];
-		farPos[i * 3] = r.fx;
-		farPos[i * 3 + 1] = r.fy;
-		farPos[i * 3 + 2] = r.fz;
-		targetPos[i * 3] = r.tx;
-		targetPos[i * 3 + 1] = r.ty;
-		targetPos[i * 3 + 2] = r.tz;
-		axisU[i * 3] = r.u[0];
-		axisU[i * 3 + 1] = r.u[1];
-		axisU[i * 3 + 2] = r.u[2];
-		axisV[i * 3] = r.v[0];
-		axisV[i * 3 + 1] = r.v[1];
-		axisV[i * 3 + 2] = r.v[2];
-		farColor[i * 3] = r.farCol[0];
-		farColor[i * 3 + 1] = r.farCol[1];
-		farColor[i * 3 + 2] = r.farCol[2];
-		optColor[i * 3] = r.optCol[0];
-		optColor[i * 3 + 1] = r.optCol[1];
-		optColor[i * 3 + 2] = r.optCol[2];
-		semColor[i * 3] = r.semCol[0];
-		semColor[i * 3 + 1] = r.semCol[1];
-		semColor[i * 3 + 2] = r.semCol[2];
-		alphas[i] = r.alpha;
-		semId[i] = r.semId;
-		delays[i] = r.delay;
-		phases[i] = r.phase;
-	}
-
-	return {
-		count,
-		farPos,
-		targetPos,
-		axisU,
-		axisV,
-		farColor,
-		optColor,
-		semColor,
-		alphas,
-		semId,
-		delays,
-		phases,
+		rawCount,
+		flags,
+		texWidth,
+		texHeight,
+		bboxCenter,
+		bboxHalf,
+		positions,
+		posMeta,
+		covA,
+		covB,
+		colorAlpha,
+		altPos,
+		altColor,
 	};
 }
